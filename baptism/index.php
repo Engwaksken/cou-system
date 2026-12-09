@@ -622,6 +622,9 @@ foreach ($members as $m) {
 
         <div class="bap-modal-actions">
             <span class="text-muted small" id="viewCertificateLockNote" hidden><i class="fas fa-lock"></i> Certificate locked until the fee is paid</span>
+            <a href="#" class="btn btn-outline-primary" id="viewReceiptBtn" target="_blank" rel="noopener" hidden>
+                <i class="fas fa-receipt"></i> Payment Receipt
+            </a>
             <a href="#" class="btn btn-success" id="viewCertificateBtn">
                 <i class="fas fa-certificate"></i> Certificate
             </a>
@@ -782,6 +785,13 @@ document.addEventListener('DOMContentLoaded', function () {
         return badge(label, cls) + (balance > 0 ? `<br><small class="text-muted">Bal. UGX ${money(balance)}</small>` : '');
     }
 
+    function receiptAction(r, id) {
+        if (Number(r.amount_paid || 0) <= 0) return '';
+        return `<a class="btn btn-sm btn-outline-primary btn-icon" href="receipt.php?id=${id}" target="_blank" rel="noopener" title="Payment receipt (UGX ${money(r.amount_paid)} paid)">
+                                <i class="fas fa-receipt"></i>
+                            </a>`;
+    }
+
     function certificateAction(r, id) {
         if (r.certificate_allowed === false) {
             return `<button type="button" class="btn btn-sm btn-secondary btn-icon" data-action="edit" data-id="${id}" title="Certificate locked: fee not paid. Click to record the payment.">
@@ -858,6 +868,7 @@ document.addEventListener('DOMContentLoaded', function () {
                             <button type="button" class="btn btn-sm btn-primary btn-icon" data-action="edit" data-id="${id}" title="Edit">
                                 <i class="fas fa-edit"></i>
                             </button>
+                            ${receiptAction(r, id)}
                             ${certificateAction(r, id)}
                             <button type="button" class="btn btn-sm btn-danger btn-icon" data-action="delete" data-id="${id}" data-name="${esc(r.candidate_name || 'this record')}" title="Delete">
                                 <i class="fas fa-trash"></i>
@@ -1264,6 +1275,11 @@ document.addEventListener('DOMContentLoaded', function () {
             if (certBtn) {
                 certBtn.href = 'certificate.php?id=' + encodeURIComponent(id);
                 certBtn.hidden = r.certificate_allowed === false;
+            }
+            const receiptBtn = $('#viewReceiptBtn');
+            if (receiptBtn) {
+                receiptBtn.href = 'receipt.php?id=' + encodeURIComponent(id);
+                receiptBtn.hidden = Number(r.amount_paid || 0) <= 0;
             }
             const lockNote = $('#viewCertificateLockNote');
             if (lockNote) lockNote.hidden = r.certificate_allowed !== false;
