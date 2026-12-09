@@ -18,6 +18,17 @@ if (!$r) {
     redirect('index.php');
 }
 
+require_once __DIR__ . '/../includes/baptism-payment.php';
+// Records without fee columns yet count as "no fee", so they are not blocked.
+if (!bap_payment_allows_certificate($r)) {
+    setFlash(
+        'The certificate for ' . trim((string)($r['candidate_name'] ?? 'this candidate')) . ' is locked until the baptism fee is paid. '
+        . 'Outstanding balance: UGX ' . number_format(bap_payment_balance($r)) . '. Record the payment, or waive the fee, under Edit.',
+        'danger'
+    );
+    redirect('index.php');
+}
+
 $isPdf = isset($_GET['pdf']);
 if ($isPdf) require_permission('baptism.view');
 $generated = date('d M Y');

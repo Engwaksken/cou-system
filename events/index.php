@@ -80,6 +80,8 @@ $eventTypes = ['Sunday Service','Revival','Youth Event','Fundraising','AGM','Bur
           <div class="ev-field"><label>Event Date <span class="text-danger">*</span></label><input type="date" name="event_date" id="event_date" class="form-control" required></div>
           <div class="ev-field"><label>Event Time</label><input type="time" name="event_time" id="event_time" class="form-control"></div>
           <div class="ev-field"><label>Budget (UGX)</label><input type="number" name="budget" id="budget" class="form-control" value="0" step="0.01" min="0"></div>
+          <div class="ev-field"><label>Entry</label><select name="entry_type" id="entry_type" class="form-control"><option value="free">Free event</option><option value="paid">Paid event (participation fee)</option></select><small class="text-muted">Certificates for a paid event are issued only to attendees who have paid.</small></div>
+          <div class="ev-field" id="participationFeeField" hidden><label>Participation Fee (UGX) <span class="text-danger">*</span></label><input type="number" name="participation_fee" id="participation_fee" class="form-control" value="0" step="1" min="0"></div>
           <div class="ev-field"><label>Venue</label><input type="text" name="venue" id="venue" class="form-control" placeholder="e.g. Church Hall"></div>
           <div class="ev-field"><label>Organizer</label><input type="text" name="organizer" id="organizer" class="form-control"></div>
           <div class="ev-field ev-full"><label>Description</label><textarea name="description" id="description" class="form-control" rows="4"></textarea></div>
@@ -156,11 +158,13 @@ $eventTypes = ['Sunday Service','Revival','Youth Event','Fundraising','AGM','Bur
     const venue = e.venue ? `<p><i class="fas fa-map-marker-alt mr-1"></i>${esc(e.venue)}</p>` : '';
     const org = e.organizer ? `<p><i class="fas fa-user mr-1"></i>${esc(e.organizer)}</p>` : '';
     const budget = Number(e.budget || 0) > 0 ? `<p><i class="fas fa-coins mr-1"></i>UGX ${money(e.budget)}</p>` : '';
+    const fee = Number(e.participation_fee || 0);
+    const entry = `<p><i class="fas fa-ticket-alt mr-1"></i>${fee > 0 ? 'Fee: UGX ' + money(fee) : 'Free event'}</p>`;
     const desc = e.description ? `<p class="text-muted small">${esc(e.description).slice(0, 160)}</p>` : '';
     return `<div class="ev-card">
       <div class="ev-card-head"><div class="ev-card-title">${esc(e.title)}</div><span class="ev-badge ev-badge-light">${esc(e.event_type || 'Other')}</span></div>
       <div class="ev-card-body">
-        <p><i class="fas fa-calendar mr-1"></i><strong>${esc(e.event_date || '')}</strong></p>${time}${venue}${org}${budget}${desc}
+        <p><i class="fas fa-calendar mr-1"></i><strong>${esc(e.event_date || '')}</strong></p>${time}${venue}${org}${entry}${budget}${desc}
       </div>
       <div class="ev-card-actions">
         <button type="button" class="btn btn-sm btn-info" data-action="view" data-id="${Number(e.id)}"><i class="fas fa-eye"></i></button>
@@ -182,6 +186,14 @@ $eventTypes = ['Sunday Service','Revival','Youth Event','Fundraising','AGM','Bur
     qs('#eventsGrid').innerHTML = items.length ? items.map(eventCard).join('') : '<div class="text-muted p-3">No events found.</div>';
   }
 
+  function syncEntryType() {
+    const paid = qs('#entry_type').value === 'paid';
+    qs('#participationFeeField').hidden = !paid;
+    qs('#participation_fee').required = paid;
+    qs('#participation_fee').min = paid ? '1' : '0';
+  }
+  qs('#entry_type').addEventListener('change', syncEntryType);
+
   function resetForm() {
     qs('#eventForm').reset();
     qs('#eventAction').value = 'create';
@@ -189,6 +201,9 @@ $eventTypes = ['Sunday Service','Revival','Youth Event','Fundraising','AGM','Bur
     qs('#eventFormTitle').innerHTML = '<i class="fas fa-plus"></i> Add Event';
     qs('#saveEventBtn').innerHTML = '<i class="fas fa-save"></i> Save Event';
     qs('#budget').value = '0';
+    qs('#entry_type').value = 'free';
+    qs('#participation_fee').value = '0';
+    syncEntryType();
     clearAlert(qs('#formAlert'));
   }
 
@@ -206,6 +221,9 @@ $eventTypes = ['Sunday Service','Revival','Youth Event','Fundraising','AGM','Bur
     qs('#venue').value = e.venue || '';
     qs('#organizer').value = e.organizer || '';
     qs('#budget').value = e.budget || 0;
+    qs('#entry_type').value = Number(e.participation_fee || 0) > 0 ? 'paid' : 'free';
+    qs('#participation_fee').value = Number(e.participation_fee || 0);
+    syncEntryType();
     qs('#description').value = e.description || '';
     qs('#eventFormTitle').innerHTML = '<i class="fas fa-edit"></i> Edit Event';
     qs('#saveEventBtn').innerHTML = '<i class="fas fa-save"></i> Update Event';
@@ -216,7 +234,7 @@ $eventTypes = ['Sunday Service','Revival','Youth Event','Fundraising','AGM','Bur
     const data = await request(endpoint + '?action=get&id=' + encodeURIComponent(id));
     if (!data.success) return showAlert(qs('#eventsAlert'), data.message || 'Event not found.', 'error');
     const e = data.item || {};
-    const fields = [['Title', e.title], ['Type', e.event_type], ['Date', e.event_date], ['Time', e.event_time], ['Venue', e.venue], ['Organizer', e.organizer], ['Budget', 'UGX ' + money(e.budget || 0)], ['Description', e.description]];
+    const fields = [['Title', e.title], ['Type', e.event_type], ['Date', e.event_date], ['Time', e.event_time], ['Venue', e.venue], ['Organizer', e.organizer], ['Entry', Number(e.participation_fee || 0) > 0 ? 'Paid - UGX ' + money(e.participation_fee) : 'Free'], ['Budget', 'UGX ' + money(e.budget || 0)], ['Description', e.description]];
     qs('#viewEventContent').innerHTML = fields.map(([k,v]) => `<div class="ev-detail"><b>${esc(k)}</b><span>${esc(v || '—')}</span></div>`).join('');
     openModal('#viewEventModal');
   }

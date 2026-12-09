@@ -4,6 +4,7 @@ declare(strict_types=1);
 ob_start();
 
 require_once '../config/config.php';
+require_once __DIR__ . '/../includes/baptism-payment.php';
 
 if (function_exists('requireLogin')) {
     requireLogin();
@@ -279,6 +280,8 @@ function bap_insert_one(mysqli $conn, array $data): int
         throw new Exception('Valid baptism date is required.');
     }
 
+    $payment = bap_payment_from_input($data);
+
     if ($baptismNo === '') {
         $baptismNo = bap_generate_no($conn);
     }
@@ -330,6 +333,8 @@ function bap_insert_one(mysqli $conn, array $data): int
 
     $newId = (int)$conn->insert_id;
     $stmt->close();
+
+    bap_payment_save($conn, $newId, $payment);
 
     return $newId;
 }
@@ -412,6 +417,8 @@ try {
         bap_out(false, 'baptisms table does not exist.');
     }
 
+    bap_payment_ensure_columns($conn);
+
     $action = bap_clean($_REQUEST['action'] ?? 'list');
 
     if ($action === '') {
@@ -482,6 +489,7 @@ try {
 
     if ($action === 'list') {
         $type = bap_clean($_GET['type'] ?? '');
+        $paymentFilter = bap_clean($_GET['payment'] ?? '');
         $search = bap_clean($_GET['search'] ?? '');
         $period = bap_clean($_GET['period'] ?? 'all');
         $startDate = bap_clean($_GET['start_date'] ?? '');
@@ -521,6 +529,16 @@ try {
             $conditions[] = 'b.baptism_type = ?';
             $params[] = $type;
             $types .= 's';
+        }
+
+        if ($paymentFilter === 'outstanding') {
+            $conditions[] = bap_payment_status_sql('b') . " IN ('Unpaid','Partial')";
+        } elseif (in_array($paymentFilter, ['Paid', 'Unpaid', 'Partial', 'Waived', 'No Fee'], true)) {
+            $conditions[] = bap_payment_status_sql('b') . ' = ?';
+            $params[] = $paymentFilter;
+            $types .= 's';
+        } else {
+            $paymentFilter = '';
         }
 
         if ($search !== '') {
@@ -616,7 +634,7 @@ try {
 
         while ($row = $result->fetch_assoc()) {
             $row['candidate_name'] = trim((string)($row['candidate_name'] ?? ''));
-            $items[] = $row;
+            $items[] = bap_payment_decorate($row);
         }
 
         $stmt->close();
@@ -638,6 +656,7 @@ try {
             'filters' => [
                 'search' => $search,
                 'type' => $type,
+                'payment' => $paymentFilter,
                 'period' => $period,
                 'start_date' => $startDate,
                 'end_date' => $endDate
@@ -717,7 +736,7 @@ try {
         }
 
         bap_out(true, 'Loaded successfully.', [
-            'item' => $row
+            'item' => bap_payment_decorate($row)
         ]);
     }
 
@@ -726,7 +745,9 @@ try {
     }
 
     if ($action === 'create') {
+        $conn->begin_transaction();
         $newId = bap_insert_one($conn, $_POST);
+        $conn->commit();
 
         $baptismNo = bap_fetch_value(
             $conn,
@@ -752,6 +773,9 @@ try {
         $sharedType      = bap_clean($_POST['baptism_type'] ?? '');
         $sharedOfficiant = bap_clean($_POST['officiant'] ?? '');
         $sharedVenue     = bap_clean($_POST['venue'] ?? '');
+        $sharedFee       = bap_clean($_POST['fee_amount'] ?? '');
+        $sharedMethod    = bap_clean($_POST['payment_method'] ?? '');
+        $sharedPayDate   = bap_clean($_POST['payment_date'] ?? '');
 
         if (!bap_valid_date($sharedDate)) {
             bap_out(false, 'Valid baptism date is required.');
@@ -780,7 +804,11 @@ try {
                 'baptism_date' => $sharedDate,
                 'baptism_type' => $sharedType,
                 'officiant' => $sharedOfficiant,
-                'venue' => $sharedVenue
+                'venue' => $sharedVenue,
+                'fee_amount' => $sharedFee,
+                'payment_method' => $sharedMethod,
+                'payment_date' => $sharedPayDate,
+                'fee_waived' => !empty($candidate['fee_waived']) ? 1 : 0
             ]);
         }
 
@@ -874,6 +902,10 @@ try {
             bap_out(false, 'Valid baptism date is required.');
         }
 
+        $payment = bap_payment_from_input($_POST);
+
+        $conn->begin_transaction();
+
         $stmt = $conn->prepare("
             UPDATE baptisms SET
                 member_id = ?,
@@ -919,6 +951,9 @@ try {
         }
 
         $stmt->close();
+
+        bap_payment_save($conn, $id, $payment);
+        $conn->commit();
 
         bap_out(true, 'Baptism record updated successfully.');
     }

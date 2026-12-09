@@ -7,7 +7,8 @@ require_permission('events.view');
 $memberId = current_member_id();
 $certificates=[];
 if(event_certificate_tables_ready($conn)){
-    $stmt = $conn->prepare('SELECT ec.id,ec.certificate_no,ec.issued_at,e.title,e.event_type,e.event_date,e.venue FROM event_certificates ec JOIN events e ON e.id=ec.event_id JOIN event_attendance ea ON ea.event_id=ec.event_id AND ea.member_id=ec.member_id AND ea.attended=1 WHERE ec.member_id=? ORDER BY ec.issued_at DESC');
+    event_certificate_ensure_payment_columns($conn);
+    $stmt = $conn->prepare('SELECT ec.id,ec.certificate_no,ec.issued_at,e.title,e.event_type,e.event_date,e.venue FROM event_certificates ec JOIN events e ON e.id=ec.event_id JOIN event_attendance ea ON ea.event_id=ec.event_id AND ea.member_id=ec.member_id AND ea.attended=1 WHERE ec.member_id=? AND ' . event_certificate_paid_sql('e','ea') . ' ORDER BY ec.issued_at DESC');
     $stmt->bind_param('i',$memberId);$stmt->execute();$result=$stmt->get_result();while($row=$result->fetch_assoc())$certificates[]=$row;$stmt->close();
 }
 include __DIR__ . '/../includes/sidebar.php';

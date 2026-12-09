@@ -25,6 +25,58 @@ function event_certificate_ensure_tables(mysqli $conn): void
         UNIQUE KEY uq_event_certificate_no (certificate_no),
         KEY idx_event_cert_member (member_id, issued_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    event_certificate_ensure_payment_columns($conn);
+}
+
+/**
+ * Event fees: an event with participation_fee 0 is free. For a paid event a member
+ * gets a certificate only once they have paid the fee in full or the fee was waived.
+ */
+function event_certificate_ensure_payment_columns(mysqli $conn): void
+{
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    $wanted = [
+        'events' => ['participation_fee' => 'DECIMAL(12,2) NOT NULL DEFAULT 0'],
+        'event_attendance' => [
+            'amount_paid' => 'DECIMAL(12,2) NOT NULL DEFAULT 0',
+            'fee_waived' => 'TINYINT(1) NOT NULL DEFAULT 0',
+            'payment_reference' => 'VARCHAR(100) NULL',
+        ],
+    ];
+    foreach ($wanted as $table => $columns) {
+        $existing = [];
+        $stmt = $conn->prepare('SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?');
+        if (!$stmt) continue;
+        $stmt->bind_param('s', $table); $stmt->execute(); $res = $stmt->get_result();
+        while ($row = $res->fetch_row()) $existing[(string)$row[0]] = true;
+        $stmt->close();
+        if (!$existing) continue;
+        foreach ($columns as $name => $definition) {
+            if (!isset($existing[$name])) $conn->query("ALTER TABLE `{$table}` ADD COLUMN `{$name}` {$definition}");
+        }
+    }
+}
+
+/** SQL condition that is true when the attendee (alias ea) of event (alias e) may have a certificate. */
+function event_certificate_paid_sql(string $event = 'e', string $attendance = 'ea'): string
+{
+    return "(COALESCE({$event}.participation_fee,0) <= 0 OR {$attendance}.fee_waived = 1 OR {$attendance}.amount_paid >= {$event}.participation_fee)";
+}
+
+/** Returns 'Free', 'Paid', 'Waived', 'Partial' or 'Unpaid'. */
+function event_certificate_payment_status(float $fee, float $paid, bool $waived): string
+{
+    if ($fee <= 0) return 'Free';
+    if ($waived) return 'Waived';
+    if ($paid >= $fee) return 'Paid';
+    return $paid > 0 ? 'Partial' : 'Unpaid';
+}
+
+function event_certificate_payment_allows(float $fee, float $paid, bool $waived): bool
+{
+    return in_array(event_certificate_payment_status($fee, $paid, $waived), ['Free', 'Paid', 'Waived'], true);
 }
 
 function event_certificate_tables_ready(mysqli $conn): bool

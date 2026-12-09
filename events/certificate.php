@@ -5,14 +5,19 @@ requireLogin();
 require_permission('events.view');
 require_once __DIR__ . '/certificate-functions.php';
 if (!event_certificate_tables_ready($conn)) { http_response_code(404); exit('Certificate not found.'); }
+event_certificate_ensure_payment_columns($conn);
 $certificateId = (int)($_GET['certificate_id'] ?? 0);
-$stmt = $conn->prepare('SELECT ec.*,e.title event_title,e.event_type,e.event_date,e.venue,e.organizer,m.id member_id,m.full_name,m.member_no FROM event_certificates ec JOIN events e ON e.id=ec.event_id JOIN members m ON m.id=ec.member_id JOIN event_attendance ea ON ea.event_id=ec.event_id AND ea.member_id=ec.member_id AND ea.attended=1 WHERE ec.id=? LIMIT 1');
+$stmt = $conn->prepare('SELECT ec.*,e.title event_title,e.event_type,e.event_date,e.venue,e.organizer,COALESCE(e.participation_fee,0) participation_fee,ea.amount_paid,ea.fee_waived,m.id member_id,m.full_name,m.member_no FROM event_certificates ec JOIN events e ON e.id=ec.event_id JOIN members m ON m.id=ec.member_id JOIN event_attendance ea ON ea.event_id=ec.event_id AND ea.member_id=ec.member_id AND ea.attended=1 WHERE ec.id=? LIMIT 1');
 if (!$stmt) { http_response_code(500); exit('Unable to load the certificate.'); }
 $stmt->bind_param('i',$certificateId);$stmt->execute();$certificate=$stmt->get_result()->fetch_assoc();$stmt->close();
 if (!$certificate) { http_response_code(404); exit('Certificate not found.'); }
 $isAdmin = event_certificate_is_admin();
 $memberId = function_exists('current_member_id') ? current_member_id() : 0;
 if (!$isAdmin && ($memberId <= 0 || $memberId !== (int)$certificate['member_id'])) { http_response_code(403); exit('This certificate is not available to your account.'); }
+if (!event_certificate_payment_allows((float)$certificate['participation_fee'], (float)$certificate['amount_paid'], (int)$certificate['fee_waived'] === 1)) {
+    http_response_code(402);
+    exit('This certificate is locked until the event participation fee of UGX ' . number_format((float)$certificate['participation_fee']) . ' is paid in full. Please contact the church office.');
+}
 $brand = event_certificate_brand($conn);
 $logoSrc = event_certificate_logo_src((string)$brand['logo']);
 $templateSrc = event_certificate_logo_src(event_certificate_setting($conn,'event_certificate_template',''));

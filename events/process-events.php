@@ -96,6 +96,9 @@ if (!ev_table_exists($conn, 'events')) {
     ev_json(false, 'Events table does not exist.');
 }
 
+require_once __DIR__ . '/certificate-functions.php';
+event_certificate_ensure_tables($conn);
+
 $action = ev_post('action', ev_get('action', 'list'));
 $today = date('Y-m-d');
 
@@ -141,6 +144,7 @@ if ($action === 'list') {
     $items = [];
     while ($row = $res->fetch_assoc()) {
         $row['budget'] = isset($row['budget']) ? (float)$row['budget'] : 0;
+        $row['participation_fee'] = (float)($row['participation_fee'] ?? 0);
         $items[] = $row;
     }
     $stmt->close();
@@ -175,6 +179,10 @@ if ($action === 'create' || $action === 'update') {
     $organizer = ev_clean(ev_post('organizer'));
     $description = ev_clean(ev_post('description'));
     $budget = (float)ev_post('budget', 0);
+    $isPaid = ev_post('entry_type', 'free') === 'paid';
+    $feeRaw = ev_post('participation_fee', '0');
+    if ($isPaid && ($feeRaw === '' || !is_numeric($feeRaw) || (float)$feeRaw <= 0)) ev_json(false, 'Enter the participation fee for a paid event, or mark the event as free.');
+    $participationFee = $isPaid ? round((float)$feeRaw, 2) : 0.0;
 
     if ($title === '') ev_json(false, 'Event title is required.');
     if ($eventDate === '') ev_json(false, 'Event date is required.');
@@ -182,9 +190,9 @@ if ($action === 'create' || $action === 'update') {
     if ($eventTime === '') $eventTime = null;
 
     if ($action === 'create') {
-        $stmt = $conn->prepare("INSERT INTO events (title, event_type, event_date, event_time, venue, organizer, description, budget) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt = $conn->prepare("INSERT INTO events (title, event_type, event_date, event_time, venue, organizer, description, budget, participation_fee) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
         if (!$stmt) ev_json(false, 'Prepare failed: ' . $conn->error);
-        $stmt->bind_param('sssssssd', $title, $eventType, $eventDate, $eventTime, $venue, $organizer, $description, $budget);
+        $stmt->bind_param('sssssssdd', $title, $eventType, $eventDate, $eventTime, $venue, $organizer, $description, $budget, $participationFee);
         $stmt->execute();
         $newId = $stmt->insert_id;
         $stmt->close();
@@ -192,9 +200,9 @@ if ($action === 'create' || $action === 'update') {
     }
 
     if ($id <= 0) ev_json(false, 'Invalid event ID.');
-    $stmt = $conn->prepare("UPDATE events SET title = ?, event_type = ?, event_date = ?, event_time = ?, venue = ?, organizer = ?, description = ?, budget = ? WHERE id = ?");
+    $stmt = $conn->prepare("UPDATE events SET title = ?, event_type = ?, event_date = ?, event_time = ?, venue = ?, organizer = ?, description = ?, budget = ?, participation_fee = ? WHERE id = ?");
     if (!$stmt) ev_json(false, 'Prepare failed: ' . $conn->error);
-    $stmt->bind_param('sssssssdi', $title, $eventType, $eventDate, $eventTime, $venue, $organizer, $description, $budget, $id);
+    $stmt->bind_param('sssssssddi', $title, $eventType, $eventDate, $eventTime, $venue, $organizer, $description, $budget, $participationFee, $id);
     $stmt->execute();
     $stmt->close();
     ev_json(true, 'Event updated successfully.');

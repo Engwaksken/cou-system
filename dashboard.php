@@ -42,7 +42,9 @@ if ($isMember) {
         if ($stmt) { $stmt->bind_param('i', $memberId); $stmt->execute(); $attendanceCount = (int)($stmt->get_result()->fetch_assoc()['total'] ?? 0); $stmt->close(); }
     }
     if ($memberId > 0 && access_table_exists($conn, 'event_certificates') && access_table_exists($conn, 'event_attendance')) {
-        $stmt = $conn->prepare('SELECT COUNT(*) total FROM event_certificates ec JOIN event_attendance ea ON ea.event_id=ec.event_id AND ea.member_id=ec.member_id AND ea.attended=1 WHERE ec.member_id=?');
+        require_once __DIR__ . '/events/certificate-functions.php';
+        event_certificate_ensure_payment_columns($conn);
+        $stmt = $conn->prepare('SELECT COUNT(*) total FROM event_certificates ec JOIN events e ON e.id=ec.event_id JOIN event_attendance ea ON ea.event_id=ec.event_id AND ea.member_id=ec.member_id AND ea.attended=1 WHERE ec.member_id=? AND ' . event_certificate_paid_sql('e', 'ea'));
         if ($stmt) { $stmt->bind_param('i', $memberId); $stmt->execute(); $eventCertificateCount = (int)($stmt->get_result()->fetch_assoc()['total'] ?? 0); $stmt->close(); }
     }
 

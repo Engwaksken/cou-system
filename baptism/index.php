@@ -44,6 +44,17 @@ function b_table_exists(mysqli $conn, string $table): bool {
 $hasBaptisms = b_table_exists($conn, 'baptisms');
 $hasMembers  = b_table_exists($conn, 'members');
 
+require_once __DIR__ . '/../includes/baptism-payment.php';
+$lastBaptismFee = 0;
+if ($hasBaptisms) {
+    bap_payment_ensure_columns($conn);
+    $lastBaptismFee = b_scalar($conn, "SELECT COALESCE(fee_amount,0) FROM baptisms ORDER BY id DESC LIMIT 1");
+}
+$paymentMethodOptionsHtml = '<option value="">- Select -</option>';
+foreach (BAPTISM_PAYMENT_METHODS as $method) {
+    $paymentMethodOptionsHtml .= '<option value="' . bh($method) . '">' . bh($method) . '</option>';
+}
+
 if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
@@ -211,6 +222,16 @@ foreach ($members as $m) {
                 <option value="Re-affirmation">Re-affirmation</option>
             </select>
 
+            <select id="paymentFilter" class="form-control baptism-payment-filter" aria-label="Filter by payment status">
+                <option value="">All Payments</option>
+                <option value="outstanding">Not Fully Paid</option>
+                <option value="Paid">Paid</option>
+                <option value="Partial">Partly Paid</option>
+                <option value="Unpaid">Unpaid</option>
+                <option value="Waived">Fee Waived</option>
+                <option value="No Fee">No Fee</option>
+            </select>
+
             <select id="periodFilter" class="form-control baptism-period-filter" aria-label="Filter by date period">
                 <option value="all">All Dates</option>
                 <option value="today">Today</option>
@@ -254,12 +275,13 @@ foreach ($members as $m) {
                         <th>Officiant</th>
                         <th>Venue</th>
                         <th>Cert. No</th>
+                        <th>Payment</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody id="baptismTableBody">
                     <tr>
-                        <td colspan="9" class="text-muted text-center baptism-loading-cell">
+                        <td colspan="10" class="text-muted text-center baptism-loading-cell">
                             <i class="fas fa-spinner fa-spin"></i> Loading baptism records...
                         </td>
                     </tr>
@@ -384,7 +406,32 @@ foreach ($members as $m) {
                             <label>Venue</label>
                             <input type="text" id="sharedVenue" class="form-control" value="Rongoro COU Church">
                         </div>
+
+                        <div class="form-group" style="margin:0">
+                            <label>Baptism Fee per Candidate (UGX)</label>
+                            <input type="number" id="sharedFee" class="form-control" min="0" step="1" value="<?= (int)$lastBaptismFee ?>">
+                            <small class="text-muted">Enter 0 if there is no fee.</small>
+                        </div>
+
+                        <div class="form-group" style="margin:0">
+                            <label>Payment Method</label>
+                            <select id="sharedPaymentMethod" class="form-control"><?= $paymentMethodOptionsHtml ?></select>
+                        </div>
+
+                        <div class="form-group" style="margin:0">
+                            <label>Payment Date</label>
+                            <input type="date" id="sharedPaymentDate" class="form-control" value="<?= date('Y-m-d') ?>">
+                        </div>
+
+                        <div class="form-group" style="margin:0;align-self:center">
+                            <button type="button" class="btn btn-outline btn-sm" id="btnMarkAllPaid" title="Fill every candidate's Amount Paid with the full fee">
+                                <i class="fas fa-check-double"></i> All paid in full
+                            </button>
+                        </div>
                     </div>
+                    <p class="text-muted small" style="margin:10px 0 0">
+                        <i class="fas fa-lock"></i> A certificate can only be printed once the fee is paid in full, or waived under Edit.
+                    </p>
                 </div>
 
                 <div id="bapRowsHeader">
@@ -394,6 +441,7 @@ foreach ($members as $m) {
                     <div><i class="fas fa-certificate"></i> Cert. No</div>
                     <div><i class="fas fa-user-tie"></i> Godfather</div>
                     <div><i class="fas fa-user-friends"></i> Godmother</div>
+                    <div><i class="fas fa-coins"></i> Amount Paid</div>
                     <div></div>
                 </div>
 
@@ -508,6 +556,46 @@ foreach ($members as $m) {
                         <label>Notes</label>
                         <textarea name="notes" id="editNotes" class="form-control" rows="3"></textarea>
                     </div>
+
+                    <div class="form-group full-span" style="margin-bottom:0">
+                        <div class="form-section-title" style="margin:4px 0 0">
+                            <i class="fas fa-coins"></i> Baptism Fee Payment
+                            <span class="badge ml-2" id="editPaymentStatus"></span>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Baptism Fee (UGX)</label>
+                        <input type="number" name="fee_amount" id="editFeeAmount" class="form-control" min="0" step="1">
+                        <small class="text-muted">Enter 0 if there is no fee.</small>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Amount Paid (UGX)</label>
+                        <input type="number" name="amount_paid" id="editAmountPaid" class="form-control" min="0" step="1">
+                    </div>
+
+                    <div class="form-group">
+                        <label>Payment Method</label>
+                        <select name="payment_method" id="editPaymentMethod" class="form-control"><?= $paymentMethodOptionsHtml ?></select>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Receipt / Transaction Ref.</label>
+                        <input type="text" name="payment_reference" id="editPaymentReference" class="form-control" maxlength="100">
+                    </div>
+
+                    <div class="form-group">
+                        <label>Payment Date</label>
+                        <input type="date" name="payment_date" id="editPaymentDate" class="form-control">
+                    </div>
+
+                    <div class="form-group" style="align-self:center">
+                        <label style="display:flex;gap:8px;align-items:center;margin:0">
+                            <input type="checkbox" name="fee_waived" id="editFeeWaived" value="1">
+                            Waive the fee (allow the certificate without payment)
+                        </label>
+                    </div>
                 </div>
             </div>
 
@@ -533,6 +621,7 @@ foreach ($members as $m) {
         </div>
 
         <div class="bap-modal-actions">
+            <span class="text-muted small" id="viewCertificateLockNote" hidden><i class="fas fa-lock"></i> Certificate locked until the fee is paid</span>
             <a href="#" class="btn btn-success" id="viewCertificateBtn">
                 <i class="fas fa-certificate"></i> Certificate
             </a>
@@ -677,6 +766,33 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    const money = v => Number(v || 0).toLocaleString();
+
+    function paymentBadge(r) {
+        const status = r.payment_status || 'No Fee';
+        const cls = {
+            'Paid': 'badge-success',
+            'Waived': 'badge-info',
+            'No Fee': 'badge-secondary',
+            'Partial': 'badge-warning',
+            'Unpaid': 'badge-danger'
+        }[status] || 'badge-secondary';
+        const label = status === 'Partial' ? 'Partly paid' : status;
+        const balance = Number(r.payment_balance || 0);
+        return badge(label, cls) + (balance > 0 ? `<br><small class="text-muted">Bal. UGX ${money(balance)}</small>` : '');
+    }
+
+    function certificateAction(r, id) {
+        if (r.certificate_allowed === false) {
+            return `<button type="button" class="btn btn-sm btn-secondary btn-icon" data-action="edit" data-id="${id}" title="Certificate locked: fee not paid. Click to record the payment.">
+                                <i class="fas fa-lock"></i>
+                            </button>`;
+        }
+        return `<a class="btn btn-sm btn-success btn-icon" href="certificate.php?id=${id}" title="Certificate">
+                                <i class="fas fa-certificate"></i>
+                            </a>`;
+    }
+
     function clsForType(type) {
         if (type === 'Infant') return 'badge-primary';
         if (type === 'Adult') return 'badge-warning';
@@ -706,7 +822,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!items.length) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="9" class="text-center baptism-loading-cell">
+                    <td colspan="10" class="text-center baptism-loading-cell">
                         <div class="empty-state">
                             <div class="icon"><i class="fas fa-water"></i></div>
                             <p>No baptism records found.</p>
@@ -733,6 +849,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     <td>${esc(r.officiant || '-')}</td>
                     <td>${esc(r.venue || '-')}</td>
                     <td>${esc(r.certificate_no || '-')}</td>
+                    <td>${paymentBadge(r)}</td>
                     <td>
                         <div class="action-buttons">
                             <button type="button" class="btn btn-sm btn-info btn-icon" data-action="view" data-id="${id}" title="View">
@@ -741,9 +858,7 @@ document.addEventListener('DOMContentLoaded', function () {
                             <button type="button" class="btn btn-sm btn-primary btn-icon" data-action="edit" data-id="${id}" title="Edit">
                                 <i class="fas fa-edit"></i>
                             </button>
-                            <a class="btn btn-sm btn-success btn-icon" href="certificate.php?id=${id}" title="Certificate">
-                                <i class="fas fa-certificate"></i>
-                            </a>
+                            ${certificateAction(r, id)}
                             <button type="button" class="btn btn-sm btn-danger btn-icon" data-action="delete" data-id="${id}" data-name="${esc(r.candidate_name || 'this record')}" title="Delete">
                                 <i class="fas fa-trash"></i>
                             </button>
@@ -770,6 +885,7 @@ document.addEventListener('DOMContentLoaded', function () {
             per_page: String($('#baptismPerPage')?.value || 10),
             search: String($('#baptismSearch')?.value || '').trim(),
             type: String($('#typeFilter')?.value || ''),
+            payment: String($('#paymentFilter')?.value || ''),
             period: String($('#periodFilter')?.value || 'all')
         });
 
@@ -890,7 +1006,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (tbody) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="9" class="text-muted text-center baptism-loading-cell">
+                    <td colspan="10" class="text-muted text-center baptism-loading-cell">
                         <i class="fas fa-spinner fa-spin"></i> Loading baptism records...
                     </td>
                 </tr>
@@ -953,6 +1069,10 @@ document.addEventListener('DOMContentLoaded', function () {
                 <input type="text" name="candidates[${idx}][godmother]" class="form-control form-control-sm" placeholder="Godmother">
             </div>
 
+            <div class="form-group" style="margin:0">
+                <input type="number" name="candidates[${idx}][amount_paid]" class="form-control form-control-sm" placeholder="0" min="0" step="1" aria-label="Amount paid (UGX)">
+            </div>
+
             <div style="padding-top:4px">
                 <button type="button" class="btn btn-danger btn-icon btn-sm remove-bap-row" title="Remove" style="display:none">
                     <i class="fas fa-times"></i>
@@ -1002,6 +1122,38 @@ document.addEventListener('DOMContentLoaded', function () {
         refreshBapUI();
     }
 
+    function updateEditPaymentStatus() {
+        const el = $('#editPaymentStatus');
+        if (!el) return;
+        const fee = Number($('#editFeeAmount')?.value || 0);
+        const paid = Number($('#editAmountPaid')?.value || 0);
+        const waived = !!$('#editFeeWaived')?.checked;
+        let status, cls;
+        if (waived) { status = 'Fee waived - certificate allowed'; cls = 'badge-info'; }
+        else if (fee <= 0) { status = 'No fee - certificate allowed'; cls = 'badge-secondary'; }
+        else if (paid >= fee) { status = 'Paid - certificate allowed'; cls = 'badge-success'; }
+        else if (paid > 0) { status = 'Partly paid, UGX ' + money(fee - paid) + ' due - certificate locked'; cls = 'badge-warning'; }
+        else { status = 'Unpaid - certificate locked'; cls = 'badge-danger'; }
+        el.className = 'badge ml-2 ' + cls;
+        el.textContent = status;
+    }
+
+    ['#editFeeAmount', '#editAmountPaid', '#editFeeWaived'].forEach(sel => {
+        const el = $(sel);
+        if (el) {
+            el.addEventListener('input', updateEditPaymentStatus);
+            el.addEventListener('change', updateEditPaymentStatus);
+        }
+    });
+
+    $('#btnMarkAllPaid')?.addEventListener('click', () => {
+        const fee = $('#sharedFee')?.value || '0';
+        getAllBapRows().forEach(row => {
+            const input = row.querySelector('[name$="[amount_paid]"]');
+            if (input) input.value = fee;
+        });
+    });
+
     async function openEdit(id) {
         clearAlert($('#editFormAlert'));
 
@@ -1037,6 +1189,13 @@ document.addEventListener('DOMContentLoaded', function () {
             $('#editParentFather').value = r.parent_father || '';
             $('#editParentMother').value = r.parent_mother || '';
             $('#editNotes').value = r.notes || '';
+            $('#editFeeAmount').value = Number(r.fee_amount || 0);
+            $('#editAmountPaid').value = Number(r.amount_paid || 0);
+            $('#editPaymentMethod').value = r.payment_method || '';
+            $('#editPaymentReference').value = r.payment_reference || '';
+            $('#editPaymentDate').value = r.payment_date || '';
+            $('#editFeeWaived').checked = Number(r.fee_waived || 0) === 1;
+            updateEditPaymentStatus();
         } catch (error) {
             closeModals();
             showAlert($('#baptismAlert'), error.message, 'error');
@@ -1083,6 +1242,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 ['Godmother', r.godmother],
                 ['Father / Parent', r.parent_father],
                 ['Mother / Parent', r.parent_mother],
+                ['Baptism Fee', 'UGX ' + money(r.fee_amount)],
+                ['Amount Paid', 'UGX ' + money(r.amount_paid)],
+                ['Balance', 'UGX ' + money(r.payment_balance)],
+                ['Payment Status', r.payment_status === 'Partial' ? 'Partly paid' : r.payment_status],
+                ['Payment Method', r.payment_method],
+                ['Receipt / Ref.', r.payment_reference],
+                ['Payment Date', r.payment_date],
                 ['Notes', r.notes]
             ];
 
@@ -1097,7 +1263,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
             if (certBtn) {
                 certBtn.href = 'certificate.php?id=' + encodeURIComponent(id);
+                certBtn.hidden = r.certificate_allowed === false;
             }
+            const lockNote = $('#viewCertificateLockNote');
+            if (lockNote) lockNote.hidden = r.certificate_allowed !== false;
         } catch (error) {
             if (content) {
                 content.innerHTML = `<div class="ajax-alert error">${esc(error.message)}</div>`;
@@ -1246,6 +1415,9 @@ document.addEventListener('DOMContentLoaded', function () {
         fd.append('baptism_type', baptismType);
         fd.append('officiant', $('#sharedOfficiant')?.value || '');
         fd.append('venue', $('#sharedVenue')?.value || '');
+        fd.append('fee_amount', $('#sharedFee')?.value || '0');
+        fd.append('payment_method', $('#sharedPaymentMethod')?.value || '');
+        fd.append('payment_date', $('#sharedPaymentDate')?.value || '');
 
         candidateRows.forEach((row, index) => {
             const getVal = name => row.querySelector(`[name$="[${name}]"]`)?.value.trim() || '';
@@ -1255,6 +1427,7 @@ document.addEventListener('DOMContentLoaded', function () {
             fd.append(`candidates[${index}][certificate_no]`, getVal('certificate_no'));
             fd.append(`candidates[${index}][godfather]`, getVal('godfather'));
             fd.append(`candidates[${index}][godmother]`, getVal('godmother'));
+            fd.append(`candidates[${index}][amount_paid]`, getVal('amount_paid'));
         });
 
         const btn = $('#bapBulkSubmitBtn');
@@ -1360,6 +1533,10 @@ document.addEventListener('DOMContentLoaded', function () {
         loadBaptisms(true);
     });
 
+    $('#paymentFilter')?.addEventListener('change', function () {
+        loadBaptisms(true);
+    });
+
     $('#periodFilter')?.addEventListener('change', function () {
         toggleRangeFields();
 
@@ -1383,6 +1560,7 @@ document.addEventListener('DOMContentLoaded', function () {
     $('#btnRefreshBaptism')?.addEventListener('click', function () {
         if ($('#baptismSearch')) $('#baptismSearch').value = '';
         if ($('#typeFilter')) $('#typeFilter').value = '';
+        if ($('#paymentFilter')) $('#paymentFilter').value = '';
         if ($('#periodFilter')) $('#periodFilter').value = 'all';
         if ($('#baptismStartDate')) $('#baptismStartDate').value = '';
         if ($('#baptismEndDate')) $('#baptismEndDate').value = '';
