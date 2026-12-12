@@ -7,10 +7,10 @@ declare(strict_types=1);
  * from the member record.
  */
 
-/** True when $name is a pledge or member number ("382", "P-012", "MEM-0043") rather than a person's name. */
+/** True when $name is a pledge or member number ("382", "P-012", "MEM-0043", "- No 489") rather than a person's name. */
 function user_name_is_number(string $name): bool
 {
-    $name = preg_replace('/\s+/', '', $name) ?? '';
+    $name = preg_replace('/\s+|^[^a-z0-9]+/i', '', $name) ?? '';
     return (bool)preg_match('~^(?:[a-z]{0,3}[-/]?|[a-z]{4,8}[-/])\d+(?:[-/]\d+)*$~i', $name);
 }
 
