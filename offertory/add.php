@@ -1,8 +1,10 @@
 <?php
 require_once '../config/config.php'; requireLogin(); require_once __DIR__ . '/../includes/service-options.php';
-$users=[];$userResult=$conn->query("SELECT id,full_name FROM users ORDER BY full_name");while($userResult && $u=$userResult->fetch_assoc())$users[]=$u;
+require_once __DIR__ . '/../includes/user-names.php';
+$users = user_name_options($conn);
 $id = intval($_GET['id']??0);
 $rec = $id ? fetchOne("SELECT * FROM offertory WHERE id=$id") : null;
+if ($rec) $rec = offertory_with_names($conn, $rec);
 $userNames = array_column($users, 'full_name');
 $legacyName = fn(string $field): string => ($v = (string)($rec[$field] ?? '')) !== '' && !in_array($v, $userNames, true) ? '<option value="'.san($v).'" selected>'.san($v).'</option>' : '';
 if($_SERVER['REQUEST_METHOD']==='POST'){

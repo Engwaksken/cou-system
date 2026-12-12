@@ -2,6 +2,7 @@
 require_once '../config/config.php';
 requireLogin();
 require_once __DIR__ . '/../includes/service-options.php';
+require_once __DIR__ . '/../includes/user-names.php';
 header('Content-Type: application/json; charset=utf-8');
 ini_set('display_errors','0'); error_reporting(E_ALL);
 function oj($ok,$msg='',$extra=[]){ echo json_encode(array_merge(['success'=>$ok,'message'=>$msg],$extra)); exit; }
@@ -19,13 +20,14 @@ try{
     'year_total'=>(float)(one("SELECT COALESCE(SUM(total_amount),0) t FROM offertory WHERE YEAR(service_date)=YEAR(CURDATE())")['t']??0),
     'all_total'=>(float)(one("SELECT COALESCE(SUM(total_amount),0) t FROM offertory")['t']??0),
    ];
+   $rows=array_map(fn($r)=>offertory_with_names($conn,$r),$rows);
    oj(true,'',['items'=>$rows,'stats'=>$stats]);
  }
  if($action==='get'){
    $id=(int)($_GET['id']??0); if(!$id) oj(false,'Invalid offertory ID.');
     $hasRecordedBy=service_column_exists($conn,'offertory','recorded_by');
     $row=one("SELECT o.*".($hasRecordedBy?",u.full_name AS recorded_by_name":'')." FROM offertory o ".($hasRecordedBy?"LEFT JOIN users u ON u.id=o.recorded_by ":'')."WHERE o.id=$id"); if(!$row) oj(false,'Offertory record not found.');
-   oj(true,'',['item'=>$row]);
+   oj(true,'',['item'=>offertory_with_names($conn,$row)]);
  }
  if($action==='save'){
    $id=(int)($_POST['id']??0); $date=s($_POST['service_date']??date('Y-m-d')); $type=s($_POST['service_type']??'Sunday Service');

@@ -2,7 +2,8 @@
 require_once '../config/config.php';
 requireLogin();
 require_once __DIR__ . '/../includes/service-options.php';
-$users=[];$userResult=$conn->query("SELECT id,full_name FROM users ORDER BY full_name");while($userResult && $u=$userResult->fetch_assoc())$users[]=$u;
+require_once __DIR__ . '/../includes/user-names.php';
+$users = user_name_options($conn);
 $month = $_GET['month'] ?? date('Y-m');
 ?>
 <?php include '../includes/header.php'; ?>

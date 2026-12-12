@@ -3,10 +3,12 @@ require_once '../config/config.php';
 requireLogin();
 require_once __DIR__ . '/../includes/receipt-branding.php';
 require_once __DIR__ . '/../includes/service-options.php';
+require_once __DIR__ . '/../includes/user-names.php';
 $id = intval($_GET['id'] ?? 0);
 if ($id <= 0) { die('Invalid offertory ID.'); }
 $rec = fetchOne("SELECT * FROM offertory WHERE id = $id");
 if (!$rec) { die('Offertory record not found.'); }
+$rec = offertory_with_names($conn, $rec);
 receipt_clip_fields($rec);
 $autoloads = [__DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../vendor/autoload.php', dirname(__DIR__) . '/vendor/autoload.php', $_SERVER['DOCUMENT_ROOT'] . '/vendor/autoload.php'];
 $loaded = false;
