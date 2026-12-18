@@ -186,6 +186,15 @@ function users_existing_roles(mysqli $conn): array
         $roles[$role] ??= users_role_label($role);
     }
 
+    // Roles added on Users > Permissions.
+    require_once __DIR__ . '/../includes/roles.php';
+    app_roles_ensure_table($conn);
+    $custom = $conn->query('SELECT role_key FROM app_roles');
+    while ($custom && $row = $custom->fetch_assoc()) {
+        $role = (string)$row['role_key'];
+        if ($role !== '') $roles[$role] ??= users_role_label($role);
+    }
+
     uksort($roles, static fn(string $a, string $b): int => strcasecmp(users_role_label($a), users_role_label($b)));
     return $roles;
 }

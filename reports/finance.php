@@ -202,6 +202,14 @@ $trend_off = array_column($trend, 'offertory');
 $trend_tithe = array_column($trend, 'tithe');
 $trend_cont = array_column($trend, 'contributions');
 
+// Church Support Fund: 10% of Sunday income, shown to the treasurer (and administrators) only.
+$show_support_fund = in_array(strtolower((string)($_SESSION['role'] ?? '')), ['treasurer', 'admin'], true);
+if ($show_support_fund) {
+    require_once __DIR__ . '/sunday-income.php';
+    $support_sunday_income = array_sum(array_column(sunday_income_rows($conn, $from, $to, true), 'total'));
+    $support_fund_due = $support_sunday_income * CHURCH_SUPPORT_FUND_RATE;
+}
+
 $months_list = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 $surplus_deficit = $total_income - $total_expenditure;
 
@@ -374,6 +382,17 @@ include '../includes/sidebar.php';
                             <td class="text-right text-success">UGX <?= money($total_income) ?></td>
                             <td class="text-right">100%</td>
                         </tr>
+                        <?php if ($show_support_fund): ?>
+                        <tr style="background:#fffbeb">
+                            <td>
+                                <i class="fas fa-hand-holding-heart" style="color:#b45309"></i>
+                                Church Support Fund (10% of income for the Sundays in this period: UGX <?= money($support_sunday_income) ?>)
+                                <a href="support_fund.php?from=<?= e($from) ?>&to=<?= e($to) ?>" class="btn btn-sm btn-outline-warning ml-1">Generate</a>
+                            </td>
+                            <td class="text-right font-weight-bold" style="color:#b45309">UGX <?= money($support_fund_due) ?></td>
+                            <td class="text-right"><small class="text-muted">Treasurer</small></td>
+                        </tr>
+                        <?php endif; ?>
                         </tfoot>
                     </table>
                 </div>

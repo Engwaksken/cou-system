@@ -98,6 +98,8 @@ if (!ev_table_exists($conn, 'events')) {
 
 require_once __DIR__ . '/certificate-functions.php';
 event_certificate_ensure_tables($conn);
+require_once __DIR__ . '/budget-functions.php';
+event_budget_ensure_columns($conn);
 
 $action = ev_post('action', ev_get('action', 'list'));
 $today = date('Y-m-d');
@@ -189,6 +191,21 @@ if ($action === 'create' || $action === 'update') {
     if ($eventType === '') $eventType = 'Other';
     if ($eventTime === '') $eventTime = null;
 
+    $existing = null;
+    if ($action === 'update') {
+        if ($id <= 0) ev_json(false, 'Invalid event ID.');
+        $existing = ev_fetch_one($conn, $id);
+        if (!$existing) ev_json(false, 'Event not found.');
+    }
+
+    // Budget document: checked before anything is saved, so a bad file changes nothing.
+    try {
+        $upload = event_budget_store_upload($_FILES['budget_file'] ?? null);
+    } catch (Throwable $e) {
+        ev_json(false, $e->getMessage());
+    }
+    $removeBudget = ev_post('remove_budget_file') === '1';
+
     if ($action === 'create') {
         $stmt = $conn->prepare("INSERT INTO events (title, event_type, event_date, event_time, venue, organizer, description, budget, participation_fee) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
         if (!$stmt) ev_json(false, 'Prepare failed: ' . $conn->error);
@@ -196,26 +213,34 @@ if ($action === 'create' || $action === 'update') {
         $stmt->execute();
         $newId = $stmt->insert_id;
         $stmt->close();
-        ev_json(true, 'Event added successfully.', ['id' => $newId]);
+        if ($upload) event_budget_attach($conn, (int)$newId, $upload, null);
+        ev_json(true, 'Event added successfully.' . ($upload ? ' Budget uploaded.' : ''), ['id' => $newId]);
     }
 
-    if ($id <= 0) ev_json(false, 'Invalid event ID.');
     $stmt = $conn->prepare("UPDATE events SET title = ?, event_type = ?, event_date = ?, event_time = ?, venue = ?, organizer = ?, description = ?, budget = ?, participation_fee = ? WHERE id = ?");
     if (!$stmt) ev_json(false, 'Prepare failed: ' . $conn->error);
     $stmt->bind_param('sssssssddi', $title, $eventType, $eventDate, $eventTime, $venue, $organizer, $description, $budget, $participationFee, $id);
     $stmt->execute();
     $stmt->close();
-    ev_json(true, 'Event updated successfully.');
+    $oldFile = (string)($existing['budget_file'] ?? '');
+    if ($upload) {
+        event_budget_attach($conn, $id, $upload, $oldFile);
+    } elseif ($removeBudget && $oldFile !== '') {
+        event_budget_attach($conn, $id, null, $oldFile);
+    }
+    ev_json(true, 'Event updated successfully.' . ($upload ? ' Budget uploaded.' : ($removeBudget && $oldFile !== '' ? ' Budget document removed.' : '')));
 }
 
 if ($action === 'delete') {
     $id = (int)ev_post('id', 0);
     if ($id <= 0) ev_json(false, 'Invalid event ID.');
+    $budgetFile = (string)(ev_fetch_one($conn, $id)['budget_file'] ?? '');
     $stmt = $conn->prepare("DELETE FROM events WHERE id = ?");
     if (!$stmt) ev_json(false, 'Prepare failed: ' . $conn->error);
     $stmt->bind_param('i', $id);
     $stmt->execute();
     $stmt->close();
+    event_budget_delete_file($budgetFile);
     ev_json(true, 'Event deleted successfully.');
 }
 

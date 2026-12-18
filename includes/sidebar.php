@@ -2140,6 +2140,30 @@ $memberId =
             'reports.view'
         );
 
+        navLink(
+            $sidebarBaseUrl .
+            'reports/warden_weekly.php',
+            'fa-clipboard-list',
+            "Warden's Weekly Report",
+            $dir,
+            $cur,
+            'warden_weekly.php',
+            'reports.view'
+        );
+
+        if (in_array(strtolower((string)($_SESSION['role'] ?? '')), ['treasurer', 'admin'], true)) {
+            navLink(
+                $sidebarBaseUrl .
+                'reports/support_fund.php',
+                'fa-hand-holding-heart',
+                'Church Support Fund',
+                $dir,
+                $cur,
+                'support_fund.php',
+                'reports.view'
+            );
+        }
+
         ?>
 
 

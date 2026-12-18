@@ -84,6 +84,7 @@ $eventTypes = ['Sunday Service','Revival','Youth Event','Fundraising','AGM','Bur
           <div class="ev-field" id="participationFeeField" hidden><label>Participation Fee (UGX) <span class="text-danger">*</span></label><input type="number" name="participation_fee" id="participation_fee" class="form-control" value="0" step="1" min="0"></div>
           <div class="ev-field"><label>Venue</label><input type="text" name="venue" id="venue" class="form-control" placeholder="e.g. Church Hall"></div>
           <div class="ev-field"><label>Organizer</label><input type="text" name="organizer" id="organizer" class="form-control"></div>
+          <div class="ev-field ev-full"><label>Budget Document</label><input type="file" name="budget_file" id="budget_file" class="form-control" accept=".pdf,.xlsx,.xls,.csv,.docx,.doc,.jpg,.jpeg,.png"><small class="text-muted">Upload the event budget (PDF, Excel, CSV, Word or image, up to 10 MB).</small><div id="currentBudgetFile" class="ev-budget-current" hidden></div></div>
           <div class="ev-field ev-full"><label>Description</label><textarea name="description" id="description" class="form-control" rows="4"></textarea></div>
         </div>
       </div>
@@ -118,7 +119,7 @@ $eventTypes = ['Sunday Service','Revival','Youth Event','Fundraising','AGM','Bur
 </div>
 
 <style>
-.ev-stats-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:18px 0}.ev-stat-card{background:#fff;border:1px solid rgba(148,163,184,.25);border-radius:16px;padding:18px;display:flex;align-items:center;gap:14px;box-shadow:0 10px 25px rgba(15,23,42,.08)}.ev-stat-icon{width:48px;height:48px;border-radius:14px;background:rgba(37,99,235,.12);display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--primary,#2563eb)}.ev-stat-value{font-size:25px;font-weight:800;line-height:1}.ev-stat-label{font-size:13px;color:#64748b;margin-top:5px}.ev-tabs{display:flex;gap:8px;flex-wrap:wrap}.page-toolbar-filters>.ev-tabs{flex:0 0 auto;min-width:0}@media(max-width:600px){.page-toolbar-filters>.ev-tabs{grid-column:1/-1}}.ev-tab{border:1px solid #d1d5db;background:#fff;border-radius:10px;padding:9px 12px;cursor:pointer;font-weight:700}.ev-tab.active{background:var(--primary,#2563eb);color:#fff;border-color:var(--primary,#2563eb)}.ev-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.ev-card{background:#fff;border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;box-shadow:0 8px 20px rgba(15,23,42,.06);display:flex;flex-direction:column}.ev-card-head{background:var(--primary,#2563eb);color:#fff;padding:13px 15px;display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.ev-card-title{font-weight:800}.ev-card-body{padding:15px;flex:1}.ev-card-body p{margin-bottom:7px}.ev-card-actions{border-top:1px solid #e5e7eb;padding:12px;display:flex;justify-content:flex-end;gap:7px;background:#f8fafc}.ev-badge{display:inline-flex;align-items:center;border-radius:999px;padding:4px 8px;font-size:12px;font-weight:800;background:#eef2ff;color:#3730a3}.ev-badge-light{background:#fff;color:#1f2937}.ev-alert{display:none;margin-bottom:12px;border-radius:10px;padding:10px 12px}.ev-alert.success{display:block;background:#dcfce7;color:#166534}.ev-alert.error{display:block;background:#fee2e2;color:#991b1b}.ev-modal-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.62);z-index:9998;display:none}.ev-modal{position:fixed;inset:0;z-index:9999;display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:32px 14px}.ev-modal.show{display:flex}.ev-modal-backdrop.show{display:block}.ev-dialog{width:min(860px,100%);background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.25)}.ev-dialog-sm{width:min(520px,100%)}.ev-modal-header{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#f8fafc;border-bottom:1px solid #e5e7eb;padding:16px 18px}.ev-modal-title{font-weight:800;font-size:18px}.ev-close{border:0;background:transparent;font-size:26px;cursor:pointer;line-height:1}.ev-modal-body{padding:18px;max-height:calc(100vh - 180px);overflow:auto}.ev-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.ev-field label{font-weight:700;font-size:13px;margin-bottom:6px;display:block}.ev-full{grid-column:1/-1}.ev-actions{display:flex;justify-content:flex-end;gap:10px;background:#f8fafc;border-top:1px solid #e5e7eb;padding:14px 18px}.ev-view-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.ev-detail{border:1px solid #e5e7eb;border-radius:10px;background:#f8fafc;padding:10px}.ev-detail b{display:block;font-size:12px;color:#64748b;margin-bottom:3px}.btn-danger{background:#dc2626;color:#fff;border-color:#dc2626}.btn-outline{background:#fff;border:1px solid #d1d5db;color:#334155}@media(max-width:1100px){.ev-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:900px){.ev-stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ev-form-grid,.ev-view-grid{grid-template-columns:1fr}}@media(max-width:580px){.ev-stats-grid,.ev-grid{grid-template-columns:1fr}}
+.ev-stats-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:18px 0}.ev-stat-card{background:#fff;border:1px solid rgba(148,163,184,.25);border-radius:16px;padding:18px;display:flex;align-items:center;gap:14px;box-shadow:0 10px 25px rgba(15,23,42,.08)}.ev-stat-icon{width:48px;height:48px;border-radius:14px;background:rgba(37,99,235,.12);display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--primary,#2563eb)}.ev-stat-value{font-size:25px;font-weight:800;line-height:1}.ev-stat-label{font-size:13px;color:#64748b;margin-top:5px}.ev-tabs{display:flex;gap:8px;flex-wrap:wrap}.page-toolbar-filters>.ev-tabs{flex:0 0 auto;min-width:0}@media(max-width:600px){.page-toolbar-filters>.ev-tabs{grid-column:1/-1}}.ev-tab{border:1px solid #d1d5db;background:#fff;border-radius:10px;padding:9px 12px;cursor:pointer;font-weight:700}.ev-tab.active{background:var(--primary,#2563eb);color:#fff;border-color:var(--primary,#2563eb)}.ev-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.ev-card{background:#fff;border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;box-shadow:0 8px 20px rgba(15,23,42,.06);display:flex;flex-direction:column}.ev-card-head{background:var(--primary,#2563eb);color:#fff;padding:13px 15px;display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.ev-card-title{font-weight:800}.ev-card-body{padding:15px;flex:1}.ev-card-body p{margin-bottom:7px}.ev-card-actions{border-top:1px solid #e5e7eb;padding:12px;display:flex;justify-content:flex-end;gap:7px;background:#f8fafc}.ev-badge{display:inline-flex;align-items:center;border-radius:999px;padding:4px 8px;font-size:12px;font-weight:800;background:#eef2ff;color:#3730a3}.ev-badge-light{background:#fff;color:#1f2937}.ev-alert{display:none;margin-bottom:12px;border-radius:10px;padding:10px 12px}.ev-alert.success{display:block;background:#dcfce7;color:#166534}.ev-alert.error{display:block;background:#fee2e2;color:#991b1b}.ev-modal-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.62);z-index:9998;display:none}.ev-modal{position:fixed;inset:0;z-index:9999;display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:32px 14px}.ev-modal.show{display:flex}.ev-modal-backdrop.show{display:block}.ev-dialog{width:min(860px,100%);background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.25)}.ev-dialog-sm{width:min(520px,100%)}.ev-modal-header{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#f8fafc;border-bottom:1px solid #e5e7eb;padding:16px 18px}.ev-modal-title{font-weight:800;font-size:18px}.ev-close{border:0;background:transparent;font-size:26px;cursor:pointer;line-height:1}.ev-modal-body{padding:18px;max-height:calc(100vh - 180px);overflow:auto}.ev-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.ev-field label{font-weight:700;font-size:13px;margin-bottom:6px;display:block}.ev-full{grid-column:1/-1}.ev-actions{display:flex;justify-content:flex-end;gap:10px;background:#f8fafc;border-top:1px solid #e5e7eb;padding:14px 18px}.ev-view-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.ev-detail{border:1px solid #e5e7eb;border-radius:10px;background:#f8fafc;padding:10px}.ev-detail b{display:block;font-size:12px;color:#64748b;margin-bottom:3px}.btn-danger{background:#dc2626;color:#fff;border-color:#dc2626}.btn-outline{background:#fff;border:1px solid #d1d5db;color:#334155}.ev-budget-current{margin-top:8px;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 10px;border:1px solid #e5e7eb;border-radius:10px;background:#f8fafc;font-size:13px}.ev-budget-current label{display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:600;color:#991b1b}@media(max-width:1100px){.ev-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:900px){.ev-stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ev-form-grid,.ev-view-grid{grid-template-columns:1fr}}@media(max-width:580px){.ev-stats-grid,.ev-grid{grid-template-columns:1fr}}
 </style>
 
 <script>
@@ -158,13 +159,14 @@ $eventTypes = ['Sunday Service','Revival','Youth Event','Fundraising','AGM','Bur
     const venue = e.venue ? `<p><i class="fas fa-map-marker-alt mr-1"></i>${esc(e.venue)}</p>` : '';
     const org = e.organizer ? `<p><i class="fas fa-user mr-1"></i>${esc(e.organizer)}</p>` : '';
     const budget = Number(e.budget || 0) > 0 ? `<p><i class="fas fa-coins mr-1"></i>UGX ${money(e.budget)}</p>` : '';
+    const budgetDoc = e.budget_file ? `<p><i class="fas fa-file-invoice-dollar mr-1"></i><a href="budget.php?id=${Number(e.id)}" target="_blank" rel="noopener">Budget document</a></p>` : '';
     const fee = Number(e.participation_fee || 0);
     const entry = `<p><i class="fas fa-ticket-alt mr-1"></i>${fee > 0 ? 'Fee: UGX ' + money(fee) : 'Free event'}</p>`;
     const desc = e.description ? `<p class="text-muted small">${esc(e.description).slice(0, 160)}</p>` : '';
     return `<div class="ev-card">
       <div class="ev-card-head"><div class="ev-card-title">${esc(e.title)}</div><span class="ev-badge ev-badge-light">${esc(e.event_type || 'Other')}</span></div>
       <div class="ev-card-body">
-        <p><i class="fas fa-calendar mr-1"></i><strong>${esc(e.event_date || '')}</strong></p>${time}${venue}${org}${entry}${budget}${desc}
+        <p><i class="fas fa-calendar mr-1"></i><strong>${esc(e.event_date || '')}</strong></p>${time}${venue}${org}${entry}${budget}${budgetDoc}${desc}
       </div>
       <div class="ev-card-actions">
         <button type="button" class="btn btn-sm btn-info" data-action="view" data-id="${Number(e.id)}"><i class="fas fa-eye"></i></button>
@@ -203,8 +205,16 @@ $eventTypes = ['Sunday Service','Revival','Youth Event','Fundraising','AGM','Bur
     qs('#budget').value = '0';
     qs('#entry_type').value = 'free';
     qs('#participation_fee').value = '0';
+    showCurrentBudget(null);
     syncEntryType();
     clearAlert(qs('#formAlert'));
+  }
+
+  function showCurrentBudget(e) {
+    const box = qs('#currentBudgetFile');
+    if (!e || !e.budget_file) { box.hidden = true; box.innerHTML = ''; return; }
+    box.innerHTML = `<span><i class="fas fa-paperclip"></i> Current: <a href="budget.php?id=${Number(e.id)}" target="_blank" rel="noopener">${esc(e.budget_file_name || 'Budget document')}</a></span><label><input type="checkbox" name="remove_budget_file" value="1"> Remove</label><small class="text-muted">Choosing a new file replaces it.</small>`;
+    box.hidden = false;
   }
 
   async function openEdit(id) {
@@ -224,6 +234,7 @@ $eventTypes = ['Sunday Service','Revival','Youth Event','Fundraising','AGM','Bur
     qs('#entry_type').value = Number(e.participation_fee || 0) > 0 ? 'paid' : 'free';
     qs('#participation_fee').value = Number(e.participation_fee || 0);
     syncEntryType();
+    showCurrentBudget(e);
     qs('#description').value = e.description || '';
     qs('#eventFormTitle').innerHTML = '<i class="fas fa-edit"></i> Edit Event';
     qs('#saveEventBtn').innerHTML = '<i class="fas fa-save"></i> Update Event';
@@ -235,7 +246,8 @@ $eventTypes = ['Sunday Service','Revival','Youth Event','Fundraising','AGM','Bur
     if (!data.success) return showAlert(qs('#eventsAlert'), data.message || 'Event not found.', 'error');
     const e = data.item || {};
     const fields = [['Title', e.title], ['Type', e.event_type], ['Date', e.event_date], ['Time', e.event_time], ['Venue', e.venue], ['Organizer', e.organizer], ['Entry', Number(e.participation_fee || 0) > 0 ? 'Paid - UGX ' + money(e.participation_fee) : 'Free'], ['Budget', 'UGX ' + money(e.budget || 0)], ['Description', e.description]];
-    qs('#viewEventContent').innerHTML = fields.map(([k,v]) => `<div class="ev-detail"><b>${esc(k)}</b><span>${esc(v || '—')}</span></div>`).join('');
+    qs('#viewEventContent').innerHTML = fields.map(([k,v]) => `<div class="ev-detail"><b>${esc(k)}</b><span>${esc(v || '—')}</span></div>`).join('')
+      + `<div class="ev-detail"><b>Budget Document</b><span>${e.budget_file ? `<a href="budget.php?id=${Number(e.id)}" target="_blank" rel="noopener"><i class="fas fa-file-download"></i> ${esc(e.budget_file_name || 'Open budget')}</a>` : '—'}</span></div>`;
     openModal('#viewEventModal');
   }
 

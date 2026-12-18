@@ -87,19 +87,10 @@ function permissionRedirect(array $userIds, array $roles): never
     redirect($url);
 }
 
-// Use roles found in the users table and retain the known application roles.
-$knownRoles = ['admin', 'secretary', 'treasurer', 'youth_leader', 'member'];
-$roleResult = $conn->query("SELECT DISTINCT LOWER(TRIM(role)) AS role FROM users WHERE role IS NOT NULL AND TRIM(role) <> '' ORDER BY role");
-if ($roleResult) {
-    while ($roleRow = $roleResult->fetch_assoc()) {
-        $role = strtolower(trim((string) ($roleRow['role'] ?? '')));
-        if ($role !== '') {
-            $knownRoles[] = $role;
-        }
-    }
-}
-$knownRoles = array_values(array_unique($knownRoles));
-sort($knownRoles);
+// Built-in roles, roles added on this page (app_roles) and roles already saved on users.
+require_once __DIR__ . '/../includes/roles.php';
+$roleLabels = app_roles($conn);
+$knownRoles = array_keys($roleLabels);
 
 $selectedUserIds = permissionIntIds((array) ($_GET['user_ids'] ?? []));
 $selectedRoles   = permissionRoles((array) ($_GET['roles'] ?? []), $knownRoles);
@@ -110,6 +101,87 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals($csrfToken, $postedToken)) {
         setFlash('The form session expired. Refresh the page and try again.', 'danger');
         permissionRedirect([], []);
+    }
+
+    $formAction = (string) ($_POST['form_action'] ?? 'save');
+
+    if ($formAction === 'add_role') {
+        try {
+            $newRole = app_role_create($conn, (string) ($_POST['role_name'] ?? ''), (int) ($_SESSION['user_id'] ?? 0));
+            setFlash('Role "' . h(app_roles($conn)[$newRole] ?? $newRole) . '" added. Tick its permissions below and save.', 'success');
+            permissionRedirect([], [$newRole]);
+        } catch (Throwable $exception) {
+            setFlash('The role was not added: ' . h($exception->getMessage()), 'danger');
+            permissionRedirect([], []);
+        }
+    }
+
+    if ($formAction === 'add_permission') {
+        $permName   = trim(preg_replace('/\s+/', ' ', (string) ($_POST['permission_name'] ?? '')) ?? '');
+        $permModule = trim(preg_replace('/\s+/', ' ', (string) ($_POST['module_name'] ?? '')) ?? '') ?: 'Other';
+        $permKey    = strtolower(trim((string) ($_POST['permission_key'] ?? '')));
+        if ($permKey === '') {
+            $permKey = app_role_key($permModule) . '.' . app_role_key($permName);
+        }
+        $grantRoles = permissionRoles((array) ($_POST['grant_roles'] ?? []), $knownRoles);
+
+        if ($permName === '' || strlen($permName) > 150 || strlen($permModule) > 100) {
+            setFlash('Enter a permission name (up to 150 characters) and a module (up to 100).', 'danger');
+            permissionRedirect([], []);
+        }
+        if (!preg_match('/^[a-z0-9_]+(\.[a-z0-9_]+)+$/', $permKey) || strlen($permKey) > 100) {
+            setFlash('The permission key must look like module.action, using small letters, numbers and underscores.', 'danger');
+            permissionRedirect([], []);
+        }
+
+        try {
+            $check = $conn->prepare('SELECT id FROM permissions WHERE permission_key = ? LIMIT 1');
+            $check->bind_param('s', $permKey);
+            $check->execute();
+            $exists = $check->get_result()->fetch_row();
+            $check->close();
+            if ($exists) {
+                throw new RuntimeException('a permission with the key ' . $permKey . ' already exists.');
+            }
+
+            $conn->begin_transaction();
+            $insert = $conn->prepare('INSERT INTO permissions (permission_key, permission_name, module_name) VALUES (?, ?, ?)');
+            if (!$insert) {
+                throw new RuntimeException($conn->error);
+            }
+            $insert->bind_param('sss', $permKey, $permName, $permModule);
+            if (!$insert->execute()) {
+                throw new RuntimeException($insert->error);
+            }
+            $newPermissionId = (int) $insert->insert_id;
+            $insert->close();
+
+            if ($grantRoles !== []) {
+                $grant = $conn->prepare(
+                    'INSERT INTO role_permissions (role, permission_id, allowed) VALUES (?, ?, 1)
+                     ON DUPLICATE KEY UPDATE allowed = VALUES(allowed)'
+                );
+                foreach ($grantRoles as $role) {
+                    $grant->bind_param('si', $role, $newPermissionId);
+                    if (!$grant->execute()) {
+                        throw new RuntimeException($grant->error);
+                    }
+                }
+                $grant->close();
+            }
+            $conn->commit();
+
+            setFlash(
+                'Permission "' . h($permName) . '" (' . h($permKey) . ') added'
+                . ($grantRoles !== [] ? ' and given to ' . count($grantRoles) . ' role(s)' : '') . '.',
+                'success'
+            );
+            permissionRedirect([], $grantRoles);
+        } catch (Throwable $exception) {
+            try { $conn->rollback(); } catch (Throwable $ignored) {}
+            setFlash('The permission was not added: ' . h($exception->getMessage()), 'danger');
+            permissionRedirect([], []);
+        }
     }
 
     $selectedUserIds = permissionIntIds((array) ($_POST['user_ids'] ?? []));
@@ -340,7 +412,13 @@ foreach ($permissions as $permission) {
                 <form method="get" id="targetSelectionForm">
                     <div class="permission-target-grid">
                         <div class="permission-target-card">
-                            <label for="user_ids"><strong>Users</strong></label>
+                            <div class="permission-target-head">
+                                <strong>Users</strong>
+                                <span>
+                                    <button type="button" class="permission-link-btn" data-check-all="users">All shown</button>
+                                    <button type="button" class="permission-link-btn" data-check-none="users">None</button>
+                                </span>
+                            </div>
                             <input
                                 type="search"
                                 id="userSearch"
@@ -348,13 +426,7 @@ foreach ($permissions as $permission) {
                                 placeholder="Search users..."
                                 autocomplete="off"
                             >
-                            <select
-                                name="user_ids[]"
-                                id="user_ids"
-                                class="form-control permission-multi-select"
-                                multiple
-                                size="9"
-                            >
+                            <div class="permission-check-list" id="userChecks" data-group="users">
                                 <?php foreach ($users as $user): ?>
                                     <?php
                                     $userId = (int) $user['id'];
@@ -364,36 +436,50 @@ foreach ($permissions as $permission) {
                                         $label = (string) ($user['username'] ?? 'User');
                                     }
                                     ?>
-                                    <option
-                                        value="<?= $userId ?>"
+                                    <label
+                                        class="permission-check-row"
                                         data-search="<?= h(strtolower($label . ' ' . ($user['username'] ?? '') . ' ' . $userRole)) ?>"
-                                        <?= in_array($userId, $selectedUserIds, true) ? 'selected' : '' ?>
                                     >
-                                        <?= h($label . ' — ' . ($user['username'] ?? '') . ' [' . ($userRole ?: 'no role') . ']') ?>
-                                    </option>
+                                        <input
+                                            type="checkbox"
+                                            name="user_ids[]"
+                                            value="<?= $userId ?>"
+                                            <?= in_array($userId, $selectedUserIds, true) ? 'checked' : '' ?>
+                                        >
+                                        <span>
+                                            <?= h($label) ?>
+                                            <small><?= h(($user['username'] ?? '') . ' · ' . ($userRole !== '' ? ($roleLabels[$userRole] ?? app_role_label($userRole)) : 'no role')) ?></small>
+                                        </span>
+                                    </label>
                                 <?php endforeach; ?>
-                            </select>
-                            <small>Hold Ctrl on Windows or Command on Mac to select several users.</small>
+                            </div>
+                            <small>Tick one or more users. A user's own permissions replace their role's for the ticked items.</small>
                         </div>
 
                         <div class="permission-target-card">
-                            <label for="roles"><strong>Roles</strong></label>
-                            <select
-                                name="roles[]"
-                                id="roles"
-                                class="form-control permission-multi-select"
-                                multiple
-                                size="9"
-                            >
-                                <?php foreach ($knownRoles as $role): ?>
-                                    <option
-                                        value="<?= h($role) ?>"
-                                        <?= in_array($role, $selectedRoles, true) ? 'selected' : '' ?>
-                                    >
-                                        <?= h(ucwords(str_replace('_', ' ', $role))) ?>
-                                    </option>
+                            <div class="permission-target-head">
+                                <strong>Roles</strong>
+                                <span>
+                                    <button type="button" class="permission-link-btn" data-check-all="roles">All</button>
+                                    <button type="button" class="permission-link-btn" data-check-none="roles">None</button>
+                                </span>
+                            </div>
+                            <div class="permission-check-list" data-group="roles">
+                                <?php foreach ($roleLabels as $role => $roleLabel): ?>
+                                    <label class="permission-check-row">
+                                        <input
+                                            type="checkbox"
+                                            name="roles[]"
+                                            value="<?= h($role) ?>"
+                                            <?= in_array($role, $selectedRoles, true) ? 'checked' : '' ?>
+                                        >
+                                        <span>
+                                            <?= h($roleLabel) ?>
+                                            <small><?= h($role) ?><?= $role === 'admin' ? ' · always has full access' : '' ?><?= $role === 'member' ? ' · fixed member-portal access' : '' ?></small>
+                                        </span>
+                                    </label>
                                 <?php endforeach; ?>
-                            </select>
+                            </div>
                             <small>A role permission applies to every user with that role.</small>
                         </div>
                     </div>
@@ -407,6 +493,51 @@ foreach ($permissions as $permission) {
                         </a>
                     </div>
                 </form>
+
+                <div class="permission-add-grid">
+                    <form method="post" class="permission-add-card">
+                        <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
+                        <input type="hidden" name="form_action" value="add_role">
+                        <h4><i class="fas fa-user-tag"></i> Add a role</h4>
+                        <label for="newRoleName">Role name</label>
+                        <input type="text" id="newRoleName" name="role_name" class="form-control" maxlength="100" placeholder="e.g. Church Warden" required>
+                        <small>After adding it, tick the role's permissions and save. Give users the role on the Users page.</small>
+                        <button type="submit" class="btn btn-primary"><i class="fas fa-plus"></i> Add Role</button>
+                    </form>
+
+                    <form method="post" class="permission-add-card">
+                        <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
+                        <input type="hidden" name="form_action" value="add_permission">
+                        <h4><i class="fas fa-key"></i> Add a permission</h4>
+                        <div class="permission-add-fields">
+                            <div>
+                                <label for="newPermName">Permission name</label>
+                                <input type="text" id="newPermName" name="permission_name" class="form-control" maxlength="150" placeholder="e.g. View weekly warden report" required>
+                            </div>
+                            <div>
+                                <label for="newPermModule">Module</label>
+                                <input type="text" id="newPermModule" name="module_name" class="form-control" maxlength="100" list="permissionModuleList" placeholder="e.g. Reports" required>
+                                <datalist id="permissionModuleList">
+                                    <?php foreach (array_keys($permissionsByModule) as $moduleName): ?>
+                                        <option value="<?= h($moduleName) ?>">
+                                    <?php endforeach; ?>
+                                </datalist>
+                            </div>
+                            <div>
+                                <label for="newPermKey">Key <small>(optional)</small></label>
+                                <input type="text" id="newPermKey" name="permission_key" class="form-control" maxlength="100" pattern="[a-z0-9_]+(\.[a-z0-9_]+)+" placeholder="made from module and name">
+                            </div>
+                        </div>
+                        <label>Give it to these roles now</label>
+                        <div class="permission-role-chips">
+                            <?php foreach ($roleLabels as $role => $roleLabel): ?>
+                                <?php if ($role === 'admin' || $role === 'member') continue; ?>
+                                <label><input type="checkbox" name="grant_roles[]" value="<?= h($role) ?>"> <?= h($roleLabel) ?></label>
+                            <?php endforeach; ?>
+                        </div>
+                        <button type="submit" class="btn btn-primary"><i class="fas fa-plus"></i> Add Permission</button>
+                    </form>
+                </div>
 
                 <?php if ($totalTargets > 0): ?>
                     <hr style="margin:24px 0;">
@@ -545,6 +676,27 @@ foreach ($permissions as $permission) {
 .permission-search {
     margin-bottom: 8px;
 }
+
+.permission-target-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 9px;color:#344054;font-size:13px}
+.permission-link-btn{border:0;background:none;color:#4a1e8f;font-size:12px;font-weight:700;cursor:pointer;padding:2px 4px}
+.permission-link-btn:hover{text-decoration:underline}
+.permission-check-list{max-height:260px;overflow:auto;border:1px solid #d7dde6;border-radius:9px;background:#fff;padding:4px}
+.permission-check-row{display:flex;align-items:flex-start;gap:9px;margin:0;padding:7px 8px;border-radius:7px;cursor:pointer;font-size:13px;color:#25324a}
+.permission-check-row:hover{background:#f6f3fc}
+.permission-check-row input{width:16px;height:16px;margin-top:2px;accent-color:#4a1e8f;flex:0 0 auto}
+.permission-check-row small{display:block;color:#667085;font-size:11px}
+.permission-check-row:has(input:checked){background:#f1ecfa}
+.permission-add-grid{display:grid;grid-template-columns:minmax(240px,1fr) minmax(300px,2fr);gap:16px;margin-top:22px}
+.permission-add-card{display:flex;flex-direction:column;gap:8px;padding:16px;background:#fbfcfe;border:1px solid #e6eaf0;border-radius:12px}
+.permission-add-card h4{margin:0 0 4px;color:#25324a;font-size:14px;font-weight:750}
+.permission-add-card label{margin:0;color:#344054;font-size:12px;font-weight:650}
+.permission-add-card>small{color:#667085;font-size:11px}
+.permission-add-card>.btn{align-self:flex-start;margin-top:4px}
+.permission-add-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.permission-role-chips{display:flex;flex-wrap:wrap;gap:6px}
+.permission-role-chips label{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid #dfe3e8;border-radius:999px;background:#fff;font-weight:600;cursor:pointer}
+.permission-role-chips input{accent-color:#4a1e8f}
+@media(max-width:800px){.permission-add-grid,.permission-add-fields{grid-template-columns:1fr}}
 
 .permission-target-actions,
 .permission-save-bar {
@@ -708,18 +860,34 @@ foreach ($permissions as $permission) {
     'use strict';
 
     const userSearch = document.getElementById('userSearch');
-    const userSelect = document.getElementById('user_ids');
+    const userChecks = document.getElementById('userChecks');
 
-    if (userSearch && userSelect) {
+    if (userSearch && userChecks) {
         userSearch.addEventListener('input', function () {
             const needle = this.value.trim().toLowerCase();
 
-            Array.from(userSelect.options).forEach(function (option) {
-                const matches = needle === '' || (option.dataset.search || '').includes(needle);
-                option.hidden = !matches;
+            userChecks.querySelectorAll('.permission-check-row').forEach(function (row) {
+                const matches = needle === '' || (row.dataset.search || '').includes(needle);
+                row.hidden = !matches;
             });
         });
     }
+
+    function setGroup(group, checked) {
+        const list = document.querySelector('.permission-check-list[data-group="' + group + '"]');
+        if (!list) return;
+        list.querySelectorAll('.permission-check-row').forEach(function (row) {
+            if (row.hidden) return;
+            const box = row.querySelector('input[type="checkbox"]');
+            if (box) box.checked = checked;
+        });
+    }
+    document.querySelectorAll('[data-check-all]').forEach(function (btn) {
+        btn.addEventListener('click', function () { setGroup(btn.dataset.checkAll, true); });
+    });
+    document.querySelectorAll('[data-check-none]').forEach(function (btn) {
+        btn.addEventListener('click', function () { setGroup(btn.dataset.checkNone, false); });
+    });
 
     const permissionForm = document.getElementById('permissionsForm');
     if (!permissionForm) {

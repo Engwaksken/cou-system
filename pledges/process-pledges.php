@@ -41,6 +41,7 @@ if (PHP_SAPI !== 'cli') {
     }
 }
 require_once __DIR__ . '/../includes/pledge-types.php';
+require_once __DIR__ . '/../includes/user-names.php';
 function clean($v): string { return trim((string)($v ?? '')); }
 function hsql(string $v): string { global $conn; return $conn->real_escape_string($v); }
 function table_exists(string $table): bool {
@@ -106,6 +107,42 @@ function member_pledge_no(int $memberId): string {
     $row = $stmt->get_result()->fetch_assoc();
     $stmt->close();
     return trim((string)($row['pledge_no'] ?? ''));
+}
+/**
+ * Adds pledges.recorded_by and pledge_payments.recorded_by (the signed-in user who saved the entry).
+ * Run before any transaction: ALTER TABLE commits implicitly.
+ */
+function pledge_ensure_recorded_by(): void {
+    global $conn;
+    foreach (['pledges', 'pledge_payments'] as $table) {
+        if (table_exists($table) && !col_exists($table, 'recorded_by')) {
+            $conn->query("ALTER TABLE `$table` ADD COLUMN recorded_by INT NULL");
+        }
+    }
+}
+function pledge_recorder_id(): ?int {
+    $id = (int)($_SESSION['user_id'] ?? 0);
+    return $id > 0 ? $id : null;
+}
+/** Adds recorded_by_name (the person's name, not a pledge number) to rows that carry recorded_by_login. */
+function pledge_recorder_names(array $rows): array {
+    global $conn;
+    foreach ($rows as &$r) {
+        $login = trim((string)($r['recorded_by_login'] ?? ''));
+        $r['recorded_by_name'] = $login !== '' ? (user_real_name($conn, $login, (int)($r['recorded_by'] ?? 0)) ?? $login) : '';
+        unset($r['recorded_by_login']);
+    }
+    unset($r);
+    return $rows;
+}
+/** Pledge numbers in counting order: 1, 2, ... 10, then numbers with letters; blanks last. */
+function pledge_sort_by_number(array $rows): array {
+    usort($rows, static function (array $a, array $b): int {
+        $x = trim((string)($a['pledge_no'] ?? '')); $y = trim((string)($b['pledge_no'] ?? ''));
+        if ($x === '' || $y === '') return ($x === '') <=> ($y === '');
+        return strnatcasecmp($x, $y) ?: ((int)($a['id'] ?? 0) <=> (int)($b['id'] ?? 0));
+    });
+    return $rows;
 }
 function member_name(array $r): string {
     $name = trim((string)($r['full_name'] ?? ''));
@@ -350,6 +387,8 @@ function pledge_import_no_key(string $number): string { return strtoupper(preg_r
 
 try {
     if (!table_exists('pledges')) pj(false, 'pledges table does not exist.');
+    pledge_ensure_recorded_by();
+    $recorderId = pledge_recorder_id();
     $action = $_REQUEST['action'] ?? 'list';
 
     if ($action === 'prepare_pledges') {
@@ -475,11 +514,11 @@ try {
                 if (!$pledge) {
                     $pledgeNo = (string)$member['pledge_no']; $reason = 'Annual Pledge '.$year; $date = sprintf('%04d-01-01',$year); $pending='Pending'; $paid=0.0; $note='Imported from prepared paid-pledges CSV';
                     if ($typesReady) {
-                        $stmt=$conn->prepare("INSERT INTO pledges (pledge_no,member_id,pledge_reason,amount_pledged,amount_paid,pledge_date,status,notes,pledge_type,pledge_year) VALUES (?,?,?,?,?,?,?,?,'Annual',?)");
-                        $stmt->bind_param('sisddsssi',$pledgeNo,$memberId,$reason,$entry['amount_pledged'],$paid,$date,$pending,$note,$year);
+                        $stmt=$conn->prepare("INSERT INTO pledges (pledge_no,member_id,pledge_reason,amount_pledged,amount_paid,pledge_date,status,notes,pledge_type,pledge_year,recorded_by) VALUES (?,?,?,?,?,?,?,?,'Annual',?,?)");
+                        $stmt->bind_param('sisddsssii',$pledgeNo,$memberId,$reason,$entry['amount_pledged'],$paid,$date,$pending,$note,$year,$recorderId);
                     } else {
-                        $stmt=$conn->prepare('INSERT INTO pledges (pledge_no,member_id,pledge_reason,amount_pledged,amount_paid,pledge_date,status,notes) VALUES (?,?,?,?,?,?,?,?)');
-                        $stmt->bind_param('sisddsss',$pledgeNo,$memberId,$reason,$entry['amount_pledged'],$paid,$date,$pending,$note);
+                        $stmt=$conn->prepare('INSERT INTO pledges (pledge_no,member_id,pledge_reason,amount_pledged,amount_paid,pledge_date,status,notes,recorded_by) VALUES (?,?,?,?,?,?,?,?,?)');
+                        $stmt->bind_param('sisddsssi',$pledgeNo,$memberId,$reason,$entry['amount_pledged'],$paid,$date,$pending,$note,$recorderId);
                     }
                     if (!$stmt->execute()) throw new RuntimeException('Could not create annual pledge for '.$entry['pledge_no'].': '.$stmt->error);
                     $pledgeId=(int)$stmt->insert_id; $stmt->close(); $created++;
@@ -494,8 +533,8 @@ try {
                 $amountPaid=(float)$entry['amount_paid']; $paidOn=$entry['paid_on']; $dup->bind_param('ids',$pledgeId,$amountPaid,$paidOn); $dup->execute(); $already=$dup->get_result()->fetch_assoc(); $dup->close();
                 if ($already) { $duplicates++; continue; }
                 $receipt=next_no('RCP', $i + 1); $method='Cash'; $notes='Imported from prepared paid-pledges CSV';
-                $stmt=$conn->prepare('INSERT INTO pledge_payments (pledge_id,amount,paid_on,method,receipt_no,notes) VALUES (?,?,?,?,?,?)');
-                $stmt->bind_param('idssss',$pledgeId,$amountPaid,$paidOn,$method,$receipt,$notes);
+                $stmt=$conn->prepare('INSERT INTO pledge_payments (pledge_id,amount,paid_on,method,receipt_no,notes,recorded_by) VALUES (?,?,?,?,?,?,?)');
+                $stmt->bind_param('idssssi',$pledgeId,$amountPaid,$paidOn,$method,$receipt,$notes,$recorderId);
                 if (!$stmt->execute()) throw new RuntimeException('Payment import failed for pledge '.$entry['pledge_no'].': '.$stmt->error);
                 $stmt->close(); $paymentsAdded++; recalc_pledge($pledgeId);
             }
@@ -539,14 +578,16 @@ try {
         }
         $where = $conditions ? 'WHERE '.implode(' AND ', $conditions) : '';
         [$typeSelect, $typeJoin] = pledge_purpose_sql($conn);
-        $rows = many("SELECT p.*, m.full_name AS full_name, m.member_no, m.email, m.phone, pr.name AS project_name $typeSelect $memberSelect
+        $rows = many("SELECT p.*, m.full_name AS full_name, m.member_no, m.email, m.phone, pr.name AS project_name, ru.full_name AS recorded_by_login $typeSelect $memberSelect
             FROM pledges p
             LEFT JOIN members m ON m.id=p.member_id $memberJoin
             LEFT JOIN projects pr ON pr.id=p.project_id $typeJoin
+            LEFT JOIN users ru ON ru.id=p.recorded_by
             $where
             ORDER BY p.pledge_date DESC, p.id DESC");
         foreach ($rows as &$r) $r['purpose'] = pledge_purpose($r);
         unset($r);
+        $rows = pledge_sort_by_number(pledge_recorder_names($rows));
         // Cancelled pledges are left out of money totals unless the user filtered to them.
         $statsWhere = $where;
         if ($status !== 'Cancelled') $statsWhere .= ($statsWhere === '' ? 'WHERE ' : ' AND ')."p.status<>'Cancelled'";
@@ -604,11 +645,12 @@ try {
         $id = (int)($_GET['id'] ?? 0);
         if ($id <= 0) pj(false, 'Invalid pledge ID.');
         [$typeSelect, $typeJoin] = pledge_purpose_sql($conn);
-        $row = one("SELECT p.*, m.full_name AS full_name, m.member_no, m.email, m.phone, pr.name AS project_name $typeSelect
-            FROM pledges p LEFT JOIN members m ON m.id=p.member_id LEFT JOIN projects pr ON pr.id=p.project_id $typeJoin WHERE p.id=$id LIMIT 1");
+        $row = one("SELECT p.*, m.full_name AS full_name, m.member_no, m.email, m.phone, pr.name AS project_name, ru.full_name AS recorded_by_login $typeSelect
+            FROM pledges p LEFT JOIN members m ON m.id=p.member_id LEFT JOIN projects pr ON pr.id=p.project_id $typeJoin LEFT JOIN users ru ON ru.id=p.recorded_by WHERE p.id=$id LIMIT 1");
         if (!$row) pj(false, 'Pledge not found.');
         $row['purpose'] = pledge_purpose($row);
-        $payments = table_exists('pledge_payments') ? many("SELECT * FROM pledge_payments WHERE pledge_id=$id ORDER BY paid_on DESC,id DESC") : [];
+        $row = pledge_recorder_names([$row])[0];
+        $payments = table_exists('pledge_payments') ? pledge_recorder_names(many("SELECT pp.*, ru.full_name AS recorded_by_login FROM pledge_payments pp LEFT JOIN users ru ON ru.id=pp.recorded_by WHERE pp.pledge_id=$id ORDER BY pp.paid_on DESC,pp.id DESC")) : [];
         pj(true, '', ['item' => $row, 'payments' => $payments]);
     }
 
@@ -659,7 +701,8 @@ try {
             recalc_pledge($id);
             pj(true, 'Pledge updated successfully.');
         }
-        $ok = $conn->query("INSERT INTO pledges SET pledge_no='$no', member_id=$member_id, project_id=$pidSql, pledge_reason='".hsql($reason)."', amount_pledged=$amountSql, amount_paid=0, pledge_date='".hsql($pledge_date)."', due_date=$dueSql, status='".hsql($status)."', notes='".hsql($notes)."'$typeSql");
+        $recordedSql = $recorderId !== null ? (string)$recorderId : 'NULL';
+        $ok = $conn->query("INSERT INTO pledges SET recorded_by=$recordedSql, pledge_no='$no', member_id=$member_id, project_id=$pidSql, pledge_reason='".hsql($reason)."', amount_pledged=$amountSql, amount_paid=0, pledge_date='".hsql($pledge_date)."', due_date=$dueSql, status='".hsql($status)."', notes='".hsql($notes)."'$typeSql");
         if (!$ok) pj(false, 'Insert failed: '.$conn->error);
         $newId = (int)$conn->insert_id;
         pj(true, 'Pledge recorded successfully.', ['id' => $newId, 'pledge_no' => $memberPledgeNo]);
@@ -669,7 +712,7 @@ try {
         $entries = json_decode((string)($_POST['entries'] ?? ''), true);
         if (!is_array($entries) || !$entries) pj(false, 'Add at least one pledge entry.');
         if (count($entries) > 100) pj(false, 'A maximum of 100 pledge entries can be saved at once.');
-        $stmt = $conn->prepare('INSERT INTO pledges (pledge_no,member_id,pledge_reason,amount_pledged,amount_paid,pledge_date,status,notes) VALUES (?,?,?,?,0,?,\'Pending\',?)');
+        $stmt = $conn->prepare('INSERT INTO pledges (pledge_no,member_id,pledge_reason,amount_pledged,amount_paid,pledge_date,status,notes,recorded_by) VALUES (?,?,?,?,0,?,\'Pending\',?,?)');
         if (!$stmt) pj(false, 'Could not prepare pledge entries: '.$conn->error);
         $saved = 0; $errors = [];
         $conn->begin_transaction();
@@ -683,7 +726,7 @@ try {
                 if ($memberId <= 0 || $amount <= 0 || $date === '') throw new RuntimeException('Entry '.($i+1).': select a member, enter a positive amount, and provide a valid date.');
                 $pledgeNo = member_pledge_no($memberId);
                 if ($pledgeNo === '') throw new RuntimeException('Entry '.($i+1).': the selected member has no pledge number.');
-                $stmt->bind_param('sisdss', $pledgeNo, $memberId, $reason, $amount, $date, $notes);
+                $stmt->bind_param('sisdssi', $pledgeNo, $memberId, $reason, $amount, $date, $notes, $recorderId);
                 if (!$stmt->execute()) throw new RuntimeException('Entry '.($i+1).' failed: '.$stmt->error);
                 $saved++;
             }
@@ -708,8 +751,8 @@ try {
         if ($amount > $balance + 0.005) pj(false, 'Payment amount cannot exceed pledge balance.');
         if ($date === '') pj(false, 'Enter a valid payment date.');
         $rno = next_no('RCP');
-        $stmt = $conn->prepare('INSERT INTO pledge_payments (pledge_id,amount,paid_on,method,receipt_no,notes) VALUES (?,?,?,?,?,?)');
-        $stmt->bind_param('idssss', $pledge_id, $amount, $date, $method, $rno, $notes);
+        $stmt = $conn->prepare('INSERT INTO pledge_payments (pledge_id,amount,paid_on,method,receipt_no,notes,recorded_by) VALUES (?,?,?,?,?,?,?)');
+        $stmt->bind_param('idssssi', $pledge_id, $amount, $date, $method, $rno, $notes, $recorderId);
         if (!$stmt->execute()) pj(false, 'Payment insert failed: '.$stmt->error);
         $paymentId = (int)$stmt->insert_id;
         $stmt->close();
