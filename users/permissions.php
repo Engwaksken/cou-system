@@ -879,6 +879,8 @@ foreach ($permissions as $permission) {
 .permission-link-btn{border:0;background:none;color:#4a1e8f;font-size:12px;font-weight:700;cursor:pointer;padding:2px 4px}
 .permission-link-btn:hover{text-decoration:underline}
 .permission-check-list{max-height:260px;overflow:auto;border:1px solid #d7dde6;border-radius:9px;background:#fff;padding:4px}
+.permission-check-row[hidden]{display:none}
+.permission-check-empty{padding:10px 8px;color:#667085;font-size:12px}
 .permission-check-row{display:flex;align-items:flex-start;gap:9px;margin:0;padding:7px 8px;border-radius:7px;cursor:pointer;font-size:13px;color:#25324a}
 .permission-check-row:hover{background:#f6f3fc}
 .permission-check-row input{width:16px;height:16px;margin-top:2px;accent-color:#4a1e8f;flex:0 0 auto}
@@ -1231,10 +1233,28 @@ body.perm-modal-open{overflow:hidden}
         userSearch.addEventListener('input', function () {
             const needle = this.value.trim().toLowerCase();
 
+            // Every word typed must appear in the user's name, username or role.
+            const words = needle.split(/\s+/).filter(Boolean);
+            let shown = 0;
             userChecks.querySelectorAll('.permission-check-row').forEach(function (row) {
-                const matches = needle === '' || (row.dataset.search || '').includes(needle);
+                const hay = row.dataset.search || '';
+                const matches = words.every(function (word) { return hay.includes(word); });
                 row.hidden = !matches;
+                if (matches) shown++;
             });
+
+            let empty = userChecks.querySelector('.permission-check-empty');
+            if (!empty) {
+                empty = document.createElement('div');
+                empty.className = 'permission-check-empty';
+                userChecks.appendChild(empty);
+            }
+            empty.textContent = 'No users match "' + this.value.trim() + '".';
+            empty.hidden = shown > 0;
+        });
+        // Enter in the search box would submit the form and clear the search.
+        userSearch.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') event.preventDefault();
         });
     }
 
