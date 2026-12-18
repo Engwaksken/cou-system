@@ -202,7 +202,7 @@ if($_SERVER['REQUEST_METHOD']==='POST' && !$invalidInvite){
     $marital=sr_clean($_POST['marital_status']??'');
     $occupation=sr_clean($_POST['occupation']??'');
     $baptism=sr_clean($_POST['baptism_date']??'');
-    $serviceAttended=mb_substr(sr_clean($_POST['service_attended']??''),0,120,'UTF-8');
+    $serviceAttended=mb_substr(member_service_name(sr_clean($_POST['service_attended']??'')),0,120,'UTF-8');
     $requestedUsername=sr_clean($_POST['login_username']??'');
     $password=(string)($_POST['login_password']??'');
     $confirm=(string)($_POST['confirm_password']??'');

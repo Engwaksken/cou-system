@@ -41,7 +41,50 @@ function member_fields_ensure(mysqli $conn): bool
         try { if (!$conn->query($sql)) $ok = false; }
         catch (Throwable $e) { $ok = false; error_log("Could not add members.$col: " . $e->getMessage()); }
     }
+    if ($ok) member_fields_fix_service_names($conn);
     return $ready = $ok;
+}
+
+/**
+ * The service name to save and show: "1", "1st", "service 1" or "first" become "First Service",
+ * and so on up to the fifth. Anything else is kept as typed (trimmed).
+ */
+function member_service_name(?string $value): string
+{
+    $value = trim((string)preg_replace('/\s+/', ' ', (string)$value));
+    $names = [1 => 'First', 2 => 'Second', 3 => 'Third', 4 => 'Fourth', 5 => 'Fifth'];
+    if (preg_match('/^(?:service|svc)\.?\s*(?:no\.?\s*)?([1-5])$/i', $value, $m)
+        || preg_match('/^([1-5])(?:st|nd|rd|th)?\.?(?:\s*service)?$/i', $value, $m)) {
+        return $names[(int)$m[1]] . ' Service';
+    }
+    if (preg_match('/^(first|second|third|fourth|fifth)(?:\s*service)?$/i', $value, $m)) {
+        return ucfirst(strtolower($m[1])) . ' Service';
+    }
+    return $value;
+}
+
+/** Rewrites saved services such as "1" to "First Service" so lists and filters see one name. */
+function member_fields_fix_service_names(mysqli $conn): void
+{
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    try {
+        $res = $conn->query("SELECT DISTINCT service_attended s FROM members WHERE TRIM(COALESCE(service_attended,''))<>''");
+        $stmt = null;
+        while ($res && $row = $res->fetch_row()) {
+            $old = (string)$row[0];
+            $new = member_service_name($old);
+            if ($new === $old) continue;
+            $stmt ??= $conn->prepare('UPDATE members SET service_attended=? WHERE service_attended=?');
+            if (!$stmt) return;
+            $stmt->bind_param('ss', $new, $old);
+            $stmt->execute();
+        }
+        if ($stmt) $stmt->close();
+    } catch (Throwable $e) {
+        error_log('Could not tidy members.service_attended: ' . $e->getMessage());
+    }
 }
 
 /**
@@ -62,6 +105,8 @@ function member_fields_service_options(mysqli $conn): array
     }
     $seen = []; $out = [];
     foreach ($opts as $o) {
+        $o = member_service_name($o);
+        if ($o === '') continue;
         $k = strtolower($o);
         if (isset($seen[$k])) continue;
         $seen[$k] = true; $out[] = $o;

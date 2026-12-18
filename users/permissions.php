@@ -494,7 +494,12 @@ foreach ($permissions as $permission) {
                     </div>
                 </form>
 
-                <div class="permission-add-grid">
+                <div class="permission-collapse-panel">
+                <button type="button" class="permission-collapse-btn" aria-expanded="false" aria-controls="permissionAddPanel">
+                    <i class="fas fa-chevron-right permission-chevron" aria-hidden="true"></i>
+                    <span><i class="fas fa-plus-circle"></i> Add a role or permission</span>
+                </button>
+                <div class="permission-add-grid" id="permissionAddPanel" hidden>
                     <form method="post" class="permission-add-card">
                         <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
                         <input type="hidden" name="form_action" value="add_role">
@@ -538,6 +543,7 @@ foreach ($permissions as $permission) {
                         <button type="submit" class="btn btn-primary"><i class="fas fa-plus"></i> Add Permission</button>
                     </form>
                 </div>
+                </div>
 
                 <?php if ($totalTargets > 0): ?>
                     <hr style="margin:24px 0;">
@@ -579,6 +585,12 @@ foreach ($permissions as $permission) {
                                 <button type="button" class="btn btn-outline-primary page-toolbar-refresh" id="refreshPermissionSearch">
                                     <i class="fas fa-rotate-right"></i> Refresh
                                 </button>
+                                <button type="button" class="btn btn-outline-primary" id="expandAllModules">
+                                    <i class="fas fa-angles-down"></i> Expand All
+                                </button>
+                                <button type="button" class="btn btn-outline-primary" id="collapseAllModules">
+                                    <i class="fas fa-angles-up"></i> Collapse All
+                                </button>
                                 <button type="button" class="btn btn-secondary" id="selectAllPermissions">
                                     <i class="fas fa-square-check"></i> Select All
                                 </button>
@@ -592,17 +604,22 @@ foreach ($permissions as $permission) {
                             <div class="alert alert-warning">No permissions are available in the permissions table.</div>
                         <?php else: ?>
                             <div class="permission-modules" id="permissionModules">
-                                <?php foreach ($permissionsByModule as $module => $modulePermissions): ?>
-                                    <section class="permission-module" data-module="<?= h(strtolower($module)) ?>">
+                                <?php foreach ($permissionsByModule as $moduleIndex => $modulePermissions): ?>
+                                    <?php $module = (string) $moduleIndex; $moduleGridId = 'permModule' . substr(md5($module), 0, 10); ?>
+                                    <section class="permission-module is-collapsed" data-module="<?= h(strtolower($module)) ?>">
                                         <div class="permission-module-heading">
-                                            <h4><?= h($module) ?></h4>
+                                            <button type="button" class="permission-module-expand" aria-expanded="false" aria-controls="<?= h($moduleGridId) ?>">
+                                                <i class="fas fa-chevron-right permission-chevron" aria-hidden="true"></i>
+                                                <h4><?= h($module) ?></h4>
+                                                <span class="permission-module-count">0 / <?= count($modulePermissions) ?></span>
+                                            </button>
                                             <label>
                                                 <input type="checkbox" class="module-toggle">
                                                 Select module
                                             </label>
                                         </div>
 
-                                        <div class="permission-grid">
+                                        <div class="permission-grid" id="<?= h($moduleGridId) ?>" hidden>
                                             <?php foreach ($modulePermissions as $permission): ?>
                                                 <?php
                                                 $permissionId = (int) $permission['id'];
@@ -694,6 +711,17 @@ foreach ($permissions as $permission) {
 .permission-add-card>.btn{align-self:flex-start;margin-top:4px}
 .permission-add-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .permission-role-chips{display:flex;flex-wrap:wrap;gap:6px}
+.permission-collapse-panel{margin-top:22px;border:1px solid #e6eaf0;border-radius:12px;background:#fbfcfe}
+.permission-collapse-btn{display:flex;align-items:center;gap:10px;width:100%;padding:13px 16px;border:0;background:none;color:#25324a;font:inherit;font-size:14px;font-weight:750;text-align:left;cursor:pointer}
+.permission-collapse-panel .permission-add-grid{margin:0;padding:0 16px 16px}
+.permission-chevron{width:12px;color:#4a1e8f;transition:transform .15s ease}
+[aria-expanded="true"]>.permission-chevron{transform:rotate(90deg)}
+.permission-module-expand{display:flex;align-items:center;gap:10px;flex:1;min-width:0;padding:0;border:0;background:none;font:inherit;text-align:left;cursor:pointer}
+.permission-module-expand h4{margin:0}
+.permission-module-count{margin-left:auto;padding:2px 9px;border-radius:999px;background:#eee8f8;color:#4a1e8f;font-size:11px;font-weight:750;white-space:nowrap}
+.permission-module-count.has-some{background:#4a1e8f;color:#fff}
+.permission-module.is-collapsed .permission-module-heading{border-bottom:0}
+.permission-grid[hidden],.permission-add-grid[hidden]{display:none!important}
 .permission-role-chips label{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid #dfe3e8;border-radius:999px;background:#fff;font-weight:600;cursor:pointer}
 .permission-role-chips input{accent-color:#4a1e8f}
 @media(max-width:800px){.permission-add-grid,.permission-add-fields{grid-template-columns:1fr}}
@@ -889,6 +917,17 @@ foreach ($permissions as $permission) {
         btn.addEventListener('click', function () { setGroup(btn.dataset.checkNone, false); });
     });
 
+    // "Add a role or permission" starts folded.
+    document.querySelectorAll('.permission-collapse-btn').forEach(function (btn) {
+        const panel = document.getElementById(btn.getAttribute('aria-controls'));
+        if (!panel) return;
+        btn.addEventListener('click', function () {
+            const open = btn.getAttribute('aria-expanded') !== 'true';
+            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            panel.hidden = !open;
+        });
+    });
+
     const permissionForm = document.getElementById('permissionsForm');
     if (!permissionForm) {
         return;
@@ -944,8 +983,39 @@ foreach ($permissions as $permission) {
                 moduleToggle.checked = moduleCheckboxes.length > 0 && checkedCount === moduleCheckboxes.length;
                 moduleToggle.indeterminate = checkedCount > 0 && checkedCount < moduleCheckboxes.length;
             }
+
+            const countBadge = module.querySelector('.permission-module-count');
+            if (countBadge) {
+                countBadge.textContent = checkedCount + ' / ' + moduleCheckboxes.length;
+                countBadge.classList.toggle('has-some', checkedCount > 0);
+            }
         });
     }
+
+    // Modules start collapsed; open one by clicking its heading.
+    function setModuleOpen(module, open) {
+        const button = module.querySelector('.permission-module-expand');
+        const grid = module.querySelector('.permission-grid');
+        if (!button || !grid) return;
+        grid.hidden = !open;
+        button.setAttribute('aria-expanded', open ? 'true' : 'false');
+        module.classList.toggle('is-collapsed', !open);
+    }
+    const allModules = Array.from(permissionForm.querySelectorAll('.permission-module'));
+    allModules.forEach(function (module) {
+        const button = module.querySelector('.permission-module-expand');
+        if (button) {
+            button.addEventListener('click', function () {
+                setModuleOpen(module, button.getAttribute('aria-expanded') !== 'true');
+            });
+        }
+    });
+    document.getElementById('expandAllModules')?.addEventListener('click', function () {
+        allModules.forEach(function (module) { if (module.style.display !== 'none') setModuleOpen(module, true); });
+    });
+    document.getElementById('collapseAllModules')?.addEventListener('click', function () {
+        allModules.forEach(function (module) { setModuleOpen(module, false); });
+    });
 
     const selectAllButton = document.getElementById('selectAllPermissions');
     if (selectAllButton) {
@@ -1008,6 +1078,8 @@ foreach ($permissions as $permission) {
                 });
 
                 module.style.display = visibleItems > 0 ? '' : 'none';
+                // While searching, show the matches; clearing the search folds everything again.
+                setModuleOpen(module, needle !== '' && visibleItems > 0);
             });
         });
 

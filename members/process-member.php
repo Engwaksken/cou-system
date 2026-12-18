@@ -173,7 +173,7 @@ function save_member_extras(mysqli $conn, int $memberId, array $data): void
 {
     if (!member_fields_ensure($conn)) return;
     $pledgeNo = clean_value($data['pledge_no'] ?? '');
-    $service  = clean_value($data['service_attended'] ?? '');
+    $service  = member_service_name(clean_value($data['service_attended'] ?? ''));
     if (member_fields_pledge_taken($conn, $pledgeNo, $memberId))
         throw new Exception("Pledge number {$pledgeNo} is already assigned to another member.");
     $pledgeParam  = $pledgeNo !== '' ? $pledgeNo : null;
@@ -402,7 +402,9 @@ function fetch_all_members(mysqli $conn, string $search = '', string $status = '
         $where .= ' AND m.church_zone_id=?';
         $params[] = $zoneId; $types .= 'i';
     }
+    $service = member_service_name($service);
     if ($service !== '' && $hasExtras) {
+        member_fields_fix_service_names($conn);
         $where .= ' AND m.service_attended=?';
         $params[] = $service; $types .= 's';
     }

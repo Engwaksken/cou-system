@@ -143,7 +143,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'update_profile') {
         $email  = strtolower(profilePostValue('email'));
         $phone  = profilePostValue('phone');
-        $serviceAttended = mb_substr(profilePostValue('service_attended'), 0, 120, 'UTF-8');
+        $serviceAttended = mb_substr(member_service_name(profilePostValue('service_attended')), 0, 120, 'UTF-8');
         $zoneId = filter_input(
             INPUT_POST,
             'church_zone_id',

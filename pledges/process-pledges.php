@@ -42,6 +42,7 @@ if (PHP_SAPI !== 'cli') {
 }
 require_once __DIR__ . '/../includes/pledge-types.php';
 require_once __DIR__ . '/../includes/user-names.php';
+require_once __DIR__ . '/../includes/member-fields.php';
 function clean($v): string { return trim((string)($v ?? '')); }
 function hsql(string $v): string { global $conn; return $conn->real_escape_string($v); }
 function table_exists(string $table): bool {
@@ -356,6 +357,7 @@ function pledge_zone_source(): ?array {
  * pledges as p and LEFT JOIN members m. Returns [extra SELECT, extra JOIN, WHERE conditions].
  */
 function pledge_member_filters(): array {
+    global $conn;
     $select = ''; $join = ''; $cond = [];
     $zone = pledge_zone_source();
     if ($zone) {
@@ -369,8 +371,8 @@ function pledge_member_filters(): array {
     }
     if (col_exists('members', 'service_attended')) {
         $select .= ", m.service_attended";
-        $service = clean($_GET['service'] ?? '');
-        if ($service !== '') $cond[] = "TRIM(m.service_attended)='".hsql($service)."'";
+        $service = member_service_name(clean($_GET['service'] ?? ''));
+        if ($service !== '') { member_fields_fix_service_names($conn); $cond[] = "TRIM(m.service_attended)='".hsql($service)."'"; }
     } else {
         $select .= ", '' AS service_attended";
     }
