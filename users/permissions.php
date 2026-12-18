@@ -91,6 +91,24 @@ function permissionRedirect(array $userIds, array $roles): never
 require_once __DIR__ . '/../includes/roles.php';
 $roleLabels = app_roles($conn);
 $knownRoles = array_keys($roleLabels);
+$customRoles = app_custom_roles($conn);
+
+// Permissions added on this page are marked custom: only those can be deleted, because the
+// built-in ones are checked by the website's code.
+$permissionColumns = [];
+$permissionColumnResult = $conn->query('SHOW COLUMNS FROM permissions');
+while ($permissionColumnResult && $columnRow = $permissionColumnResult->fetch_assoc()) {
+    $permissionColumns[$columnRow['Field']] = true;
+}
+if ($permissionColumns !== [] && !isset($permissionColumns['is_custom'])) {
+    try {
+        if ($conn->query('ALTER TABLE permissions ADD COLUMN is_custom TINYINT(1) NOT NULL DEFAULT 0')) {
+            $permissionColumns['is_custom'] = true;
+        }
+    } catch (Throwable $ignored) {
+    }
+}
+$hasCustomFlag = isset($permissionColumns['is_custom']);
 
 $selectedUserIds = permissionIntIds((array) ($_GET['user_ids'] ?? []));
 $selectedRoles   = permissionRoles((array) ($_GET['roles'] ?? []), $knownRoles);
@@ -105,6 +123,84 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $formAction = (string) ($_POST['form_action'] ?? 'save');
 
+    // Popup forms send back the users and roles on screen, so the page reopens as it was.
+    $keepUserIds = permissionIntIds((array) ($_POST['keep_user_ids'] ?? []));
+    $keepRoles   = permissionRoles((array) ($_POST['keep_roles'] ?? []), $knownRoles);
+
+    if ($formAction === 'edit_role') {
+        $roleKey = strtolower(trim((string) ($_POST['role_key'] ?? '')));
+        try {
+            app_role_rename($conn, $roleKey, (string) ($_POST['role_name'] ?? ''));
+            setFlash('Role renamed to "' . h(trim((string) $_POST['role_name'])) . '".', 'success');
+        } catch (Throwable $exception) {
+            setFlash('The role was not renamed: ' . h($exception->getMessage()), 'danger');
+        }
+        permissionRedirect($keepUserIds, $keepRoles);
+    }
+
+    if ($formAction === 'delete_role') {
+        $roleKey = strtolower(trim((string) ($_POST['role_key'] ?? '')));
+        try {
+            $roleName = $roleLabels[$roleKey] ?? $roleKey;
+            app_role_delete($conn, $roleKey);
+            setFlash('Role "' . h($roleName) . '" deleted.', 'success');
+            $keepRoles = array_values(array_diff($keepRoles, [$roleKey]));
+        } catch (Throwable $exception) {
+            setFlash('The role was not deleted: ' . h($exception->getMessage()), 'danger');
+        }
+        permissionRedirect($keepUserIds, $keepRoles);
+    }
+
+    if ($formAction === 'edit_permission' || $formAction === 'delete_permission') {
+        $permissionId = (int) ($_POST['permission_id'] ?? 0);
+        $find = $conn->prepare('SELECT * FROM permissions WHERE id = ? LIMIT 1');
+        $find->bind_param('i', $permissionId);
+        $find->execute();
+        $existingPermission = $find->get_result()->fetch_assoc();
+        $find->close();
+        if (!$existingPermission) {
+            setFlash('That permission no longer exists.', 'danger');
+            permissionRedirect($keepUserIds, $keepRoles);
+        }
+
+        if ($formAction === 'edit_permission') {
+            $permName   = trim(preg_replace('/\s+/', ' ', (string) ($_POST['permission_name'] ?? '')) ?? '');
+            $permModule = trim(preg_replace('/\s+/', ' ', (string) ($_POST['module_name'] ?? '')) ?? '') ?: 'Other';
+            if ($permName === '' || strlen($permName) > 150 || strlen($permModule) > 100) {
+                setFlash('Enter a permission name (up to 150 characters) and a module (up to 100).', 'danger');
+                permissionRedirect($keepUserIds, $keepRoles);
+            }
+            $update = $conn->prepare('UPDATE permissions SET permission_name = ?, module_name = ? WHERE id = ?');
+            $update->bind_param('ssi', $permName, $permModule, $permissionId);
+            $update->execute();
+            $update->close();
+            setFlash('Permission "' . h($permName) . '" updated.', 'success');
+            permissionRedirect($keepUserIds, $keepRoles);
+        }
+
+        if (!$hasCustomFlag || (int) ($existingPermission['is_custom'] ?? 0) !== 1) {
+            setFlash('Built-in permissions cannot be deleted, because the website checks them. Untick it instead.', 'danger');
+            permissionRedirect($keepUserIds, $keepRoles);
+        }
+        try {
+            $conn->begin_transaction();
+            foreach (['DELETE FROM role_permissions WHERE permission_id = ?', 'DELETE FROM user_permissions WHERE permission_id = ?', 'DELETE FROM permissions WHERE id = ?'] as $sql) {
+                $delete = $conn->prepare($sql);
+                $delete->bind_param('i', $permissionId);
+                if (!$delete->execute()) {
+                    throw new RuntimeException($delete->error);
+                }
+                $delete->close();
+            }
+            $conn->commit();
+            setFlash('Permission "' . h((string) $existingPermission['permission_name']) . '" deleted.', 'success');
+        } catch (Throwable $exception) {
+            try { $conn->rollback(); } catch (Throwable $ignored) {}
+            setFlash('The permission was not deleted: ' . h($exception->getMessage()), 'danger');
+        }
+        permissionRedirect($keepUserIds, $keepRoles);
+    }
+
     if ($formAction === 'add_role') {
         try {
             $newRole = app_role_create($conn, (string) ($_POST['role_name'] ?? ''), (int) ($_SESSION['user_id'] ?? 0));
@@ -112,7 +208,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             permissionRedirect([], [$newRole]);
         } catch (Throwable $exception) {
             setFlash('The role was not added: ' . h($exception->getMessage()), 'danger');
-            permissionRedirect([], []);
+            permissionRedirect($keepUserIds, $keepRoles);
         }
     }
 
@@ -127,11 +223,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($permName === '' || strlen($permName) > 150 || strlen($permModule) > 100) {
             setFlash('Enter a permission name (up to 150 characters) and a module (up to 100).', 'danger');
-            permissionRedirect([], []);
+            permissionRedirect($keepUserIds, $keepRoles);
         }
         if (!preg_match('/^[a-z0-9_]+(\.[a-z0-9_]+)+$/', $permKey) || strlen($permKey) > 100) {
             setFlash('The permission key must look like module.action, using small letters, numbers and underscores.', 'danger');
-            permissionRedirect([], []);
+            permissionRedirect($keepUserIds, $keepRoles);
         }
 
         try {
@@ -145,7 +241,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $conn->begin_transaction();
-            $insert = $conn->prepare('INSERT INTO permissions (permission_key, permission_name, module_name) VALUES (?, ?, ?)');
+            $insert = $conn->prepare(
+                $hasCustomFlag
+                    ? 'INSERT INTO permissions (permission_key, permission_name, module_name, is_custom) VALUES (?, ?, ?, 1)'
+                    : 'INSERT INTO permissions (permission_key, permission_name, module_name) VALUES (?, ?, ?)'
+            );
             if (!$insert) {
                 throw new RuntimeException($conn->error);
             }
@@ -176,11 +276,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 . ($grantRoles !== [] ? ' and given to ' . count($grantRoles) . ' role(s)' : '') . '.',
                 'success'
             );
-            permissionRedirect([], $grantRoles);
+            permissionRedirect($keepUserIds, $grantRoles !== [] ? $grantRoles : $keepRoles);
         } catch (Throwable $exception) {
             try { $conn->rollback(); } catch (Throwable $ignored) {}
             setFlash('The permission was not added: ' . h($exception->getMessage()), 'danger');
-            permissionRedirect([], []);
+            permissionRedirect($keepUserIds, $keepRoles);
         }
     }
 
@@ -321,7 +421,7 @@ if ($userResult) {
 
 $permissions = [];
 $permissionResult = $conn->query(
-    'SELECT id, permission_key, permission_name, module_name
+    'SELECT id, permission_key, permission_name, module_name' . ($hasCustomFlag ? ', is_custom' : ', 0 AS is_custom') . '
      FROM permissions
      ORDER BY module_name, permission_name'
 );
@@ -381,6 +481,15 @@ if ($selectedRoles !== []) {
 
         $stmt->close();
     }
+}
+
+// Hidden fields that bring the page back to the same users and roles after a popup is saved.
+$keepFieldsHtml = '<input type="hidden" name="csrf_token" value="' . h($csrfToken) . '">';
+foreach ($selectedUserIds as $keepId) {
+    $keepFieldsHtml .= '<input type="hidden" name="keep_user_ids[]" value="' . (int) $keepId . '">';
+}
+foreach ($selectedRoles as $keepRole) {
+    $keepFieldsHtml .= '<input type="hidden" name="keep_roles[]" value="' . h($keepRole) . '">';
 }
 
 $permissionsByModule = [];
@@ -477,6 +586,12 @@ foreach ($permissions as $permission) {
                                             <?= h($roleLabel) ?>
                                             <small><?= h($role) ?><?= $role === 'admin' ? ' · always has full access' : '' ?><?= $role === 'member' ? ' · fixed member-portal access' : '' ?></small>
                                         </span>
+                                        <?php if (isset($customRoles[$role])): ?>
+                                            <span class="permission-row-actions">
+                                                <button type="button" class="permission-icon-btn" data-edit-role="<?= h($role) ?>" data-name="<?= h($roleLabel) ?>" title="Rename role" aria-label="Rename <?= h($roleLabel) ?>"><i class="fas fa-pen"></i></button>
+                                                <button type="button" class="permission-icon-btn is-danger" data-delete-role="<?= h($role) ?>" data-name="<?= h($roleLabel) ?>" data-users="<?= app_role_user_count($conn, $role) ?>" title="Delete role" aria-label="Delete <?= h($roleLabel) ?>"><i class="fas fa-trash"></i></button>
+                                            </span>
+                                        <?php endif; ?>
                                     </label>
                                 <?php endforeach; ?>
                             </div>
@@ -494,55 +609,10 @@ foreach ($permissions as $permission) {
                     </div>
                 </form>
 
-                <div class="permission-collapse-panel">
-                <button type="button" class="permission-collapse-btn" aria-expanded="false" aria-controls="permissionAddPanel">
-                    <i class="fas fa-chevron-right permission-chevron" aria-hidden="true"></i>
-                    <span><i class="fas fa-plus-circle"></i> Add a role or permission</span>
-                </button>
-                <div class="permission-add-grid" id="permissionAddPanel" hidden>
-                    <form method="post" class="permission-add-card">
-                        <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
-                        <input type="hidden" name="form_action" value="add_role">
-                        <h4><i class="fas fa-user-tag"></i> Add a role</h4>
-                        <label for="newRoleName">Role name</label>
-                        <input type="text" id="newRoleName" name="role_name" class="form-control" maxlength="100" placeholder="e.g. Church Warden" required>
-                        <small>After adding it, tick the role's permissions and save. Give users the role on the Users page.</small>
-                        <button type="submit" class="btn btn-primary"><i class="fas fa-plus"></i> Add Role</button>
-                    </form>
-
-                    <form method="post" class="permission-add-card">
-                        <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
-                        <input type="hidden" name="form_action" value="add_permission">
-                        <h4><i class="fas fa-key"></i> Add a permission</h4>
-                        <div class="permission-add-fields">
-                            <div>
-                                <label for="newPermName">Permission name</label>
-                                <input type="text" id="newPermName" name="permission_name" class="form-control" maxlength="150" placeholder="e.g. View weekly warden report" required>
-                            </div>
-                            <div>
-                                <label for="newPermModule">Module</label>
-                                <input type="text" id="newPermModule" name="module_name" class="form-control" maxlength="100" list="permissionModuleList" placeholder="e.g. Reports" required>
-                                <datalist id="permissionModuleList">
-                                    <?php foreach (array_keys($permissionsByModule) as $moduleName): ?>
-                                        <option value="<?= h($moduleName) ?>">
-                                    <?php endforeach; ?>
-                                </datalist>
-                            </div>
-                            <div>
-                                <label for="newPermKey">Key <small>(optional)</small></label>
-                                <input type="text" id="newPermKey" name="permission_key" class="form-control" maxlength="100" pattern="[a-z0-9_]+(\.[a-z0-9_]+)+" placeholder="made from module and name">
-                            </div>
-                        </div>
-                        <label>Give it to these roles now</label>
-                        <div class="permission-role-chips">
-                            <?php foreach ($roleLabels as $role => $roleLabel): ?>
-                                <?php if ($role === 'admin' || $role === 'member') continue; ?>
-                                <label><input type="checkbox" name="grant_roles[]" value="<?= h($role) ?>"> <?= h($roleLabel) ?></label>
-                            <?php endforeach; ?>
-                        </div>
-                        <button type="submit" class="btn btn-primary"><i class="fas fa-plus"></i> Add Permission</button>
-                    </form>
-                </div>
+                <div class="permission-manage-bar">
+                    <span><i class="fas fa-sliders"></i> Manage roles and permissions</span>
+                    <button type="button" class="btn btn-outline-primary" id="openAddRole"><i class="fas fa-user-tag"></i> Add Role</button>
+                    <button type="button" class="btn btn-outline-primary" id="openAddPermission"><i class="fas fa-key"></i> Add Permission</button>
                 </div>
 
                 <?php if ($totalTargets > 0): ?>
@@ -653,6 +723,12 @@ foreach ($permissions as $permission) {
                                                             </em>
                                                         <?php endif; ?>
                                                     </span>
+                                                    <span class="permission-row-actions">
+                                                        <button type="button" class="permission-icon-btn" data-edit-permission="<?= $permissionId ?>" data-name="<?= h((string) $permission['permission_name']) ?>" data-module="<?= h($module) ?>" data-key="<?= h((string) $permission['permission_key']) ?>" title="Edit permission" aria-label="Edit <?= h((string) $permission['permission_name']) ?>"><i class="fas fa-pen"></i></button>
+                                                        <?php if ((int) ($permission['is_custom'] ?? 0) === 1): ?>
+                                                            <button type="button" class="permission-icon-btn is-danger" data-delete-permission="<?= $permissionId ?>" data-name="<?= h((string) $permission['permission_name']) ?>" title="Delete permission" aria-label="Delete <?= h((string) $permission['permission_name']) ?>"><i class="fas fa-trash"></i></button>
+                                                        <?php endif; ?>
+                                                    </span>
                                                 </label>
                                             <?php endforeach; ?>
                                         </div>
@@ -674,6 +750,111 @@ foreach ($permissions as $permission) {
                     </div>
                 <?php endif; ?>
             </div>
+        </div>
+    </div>
+</div>
+
+<div class="perm-modal-backdrop" id="permModalBackdrop" hidden></div>
+
+<div class="perm-modal" id="roleModal" role="dialog" aria-modal="true" aria-labelledby="roleModalTitle" hidden>
+    <form method="post" class="perm-dialog">
+        <?= $keepFieldsHtml ?>
+        <input type="hidden" name="form_action" id="roleFormAction" value="add_role">
+        <input type="hidden" name="role_key" id="roleKeyField" value="">
+        <div class="perm-modal-head">
+            <h3 id="roleModalTitle"><i class="fas fa-user-tag"></i> Add Role</h3>
+            <button type="button" class="perm-modal-close" data-close-modal aria-label="Close">&times;</button>
+        </div>
+        <div class="perm-modal-body">
+            <label for="roleNameField">Role name</label>
+            <input type="text" id="roleNameField" name="role_name" class="form-control" maxlength="100" placeholder="e.g. Church Warden" required>
+            <small id="roleModalHelp">After adding it, tick the role's permissions and save. Give users the role on the Users page.</small>
+        </div>
+        <div class="perm-modal-foot">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary" id="roleSubmit"><i class="fas fa-plus"></i> Add Role</button>
+        </div>
+    </form>
+</div>
+
+<div class="perm-modal" id="permissionModal" role="dialog" aria-modal="true" aria-labelledby="permissionModalTitle" hidden>
+    <form method="post" class="perm-dialog perm-dialog-lg">
+        <?= $keepFieldsHtml ?>
+        <input type="hidden" name="form_action" id="permissionFormAction" value="add_permission">
+        <input type="hidden" name="permission_id" id="permissionIdField" value="">
+        <div class="perm-modal-head">
+            <h3 id="permissionModalTitle"><i class="fas fa-key"></i> Add Permission</h3>
+            <button type="button" class="perm-modal-close" data-close-modal aria-label="Close">&times;</button>
+        </div>
+        <div class="perm-modal-body">
+            <div class="permission-add-fields">
+                <div>
+                    <label for="permNameField">Permission name</label>
+                    <input type="text" id="permNameField" name="permission_name" class="form-control" maxlength="150" placeholder="e.g. View weekly warden report" required>
+                </div>
+                <div>
+                    <label for="permModuleField">Module</label>
+                    <input type="text" id="permModuleField" name="module_name" class="form-control" maxlength="100" list="permissionModuleList" placeholder="e.g. Reports" required>
+                    <datalist id="permissionModuleList">
+                        <?php foreach (array_keys($permissionsByModule) as $moduleName): ?>
+                            <option value="<?= h((string) $moduleName) ?>">
+                        <?php endforeach; ?>
+                    </datalist>
+                </div>
+                <div>
+                    <label for="permKeyField">Key <small id="permKeyHint">(optional)</small></label>
+                    <input type="text" id="permKeyField" name="permission_key" class="form-control" maxlength="100" pattern="[a-z0-9_]+(\.[a-z0-9_]+)+" placeholder="made from module and name">
+                </div>
+            </div>
+            <div id="permGrantBlock">
+                <label>Give it to these roles now</label>
+                <div class="permission-role-chips">
+                    <?php foreach ($roleLabels as $role => $roleLabel): ?>
+                        <?php if ($role === 'admin' || $role === 'member') continue; ?>
+                        <label><input type="checkbox" name="grant_roles[]" value="<?= h($role) ?>"> <?= h($roleLabel) ?></label>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+            <small id="permissionModalHelp"></small>
+        </div>
+        <div class="perm-modal-foot">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-primary" id="permissionSubmit"><i class="fas fa-plus"></i> Add Permission</button>
+        </div>
+    </form>
+</div>
+
+<div class="perm-modal" id="deleteModal" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle" hidden>
+    <form method="post" class="perm-dialog perm-dialog-sm">
+        <?= $keepFieldsHtml ?>
+        <input type="hidden" name="form_action" id="deleteFormAction" value="">
+        <input type="hidden" name="role_key" id="deleteRoleKey" value="" disabled>
+        <input type="hidden" name="permission_id" id="deletePermissionId" value="" disabled>
+        <div class="perm-modal-head is-danger">
+            <h3 id="deleteModalTitle"><i class="fas fa-triangle-exclamation"></i> Delete</h3>
+            <button type="button" class="perm-modal-close" data-close-modal aria-label="Close">&times;</button>
+        </div>
+        <div class="perm-modal-body">
+            <p id="deleteModalText"></p>
+            <small>This cannot be undone.</small>
+        </div>
+        <div class="perm-modal-foot">
+            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+            <button type="submit" class="btn btn-danger" id="deleteSubmit"><i class="fas fa-trash"></i> Delete</button>
+        </div>
+    </form>
+</div>
+
+<div class="perm-modal" id="messageModal" role="dialog" aria-modal="true" aria-labelledby="messageModalTitle" hidden>
+    <div class="perm-dialog perm-dialog-sm">
+        <div class="perm-modal-head">
+            <h3 id="messageModalTitle"><i class="fas fa-circle-info"></i> <span>Notice</span></h3>
+            <button type="button" class="perm-modal-close" data-close-modal aria-label="Close">&times;</button>
+        </div>
+        <div class="perm-modal-body"><p id="messageModalText"></p></div>
+        <div class="perm-modal-foot">
+            <button type="button" class="btn btn-secondary" data-close-modal id="messageCancel" hidden>Cancel</button>
+            <button type="button" class="btn btn-primary" id="messageOk">OK</button>
         </div>
     </div>
 </div>
@@ -711,9 +892,6 @@ foreach ($permissions as $permission) {
 .permission-add-card>.btn{align-self:flex-start;margin-top:4px}
 .permission-add-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .permission-role-chips{display:flex;flex-wrap:wrap;gap:6px}
-.permission-collapse-panel{margin-top:22px;border:1px solid #e6eaf0;border-radius:12px;background:#fbfcfe}
-.permission-collapse-btn{display:flex;align-items:center;gap:10px;width:100%;padding:13px 16px;border:0;background:none;color:#25324a;font:inherit;font-size:14px;font-weight:750;text-align:left;cursor:pointer}
-.permission-collapse-panel .permission-add-grid{margin:0;padding:0 16px 16px}
 .permission-chevron{width:12px;color:#4a1e8f;transition:transform .15s ease}
 [aria-expanded="true"]>.permission-chevron{transform:rotate(90deg)}
 .permission-module-expand{display:flex;align-items:center;gap:10px;flex:1;min-width:0;padding:0;border:0;background:none;font:inherit;text-align:left;cursor:pointer}
@@ -722,6 +900,33 @@ foreach ($permissions as $permission) {
 .permission-module-count.has-some{background:#4a1e8f;color:#fff}
 .permission-module.is-collapsed .permission-module-heading{border-bottom:0}
 .permission-grid[hidden],.permission-add-grid[hidden]{display:none!important}
+.permission-manage-bar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:22px;padding:13px 16px;border:1px solid #e6eaf0;border-radius:12px;background:#fbfcfe}
+.permission-manage-bar>span{margin-right:auto;color:#25324a;font-size:14px;font-weight:750}
+.permission-row-actions{display:inline-flex;gap:4px;margin-left:auto;flex:0 0 auto;opacity:.55;transition:opacity .15s}
+.permission-check-row:hover .permission-row-actions,.permission-item:hover .permission-row-actions,.permission-row-actions:focus-within{opacity:1}
+.permission-icon-btn{display:inline-grid;place-items:center;width:26px;height:26px;padding:0;border:1px solid #dfe3e8;border-radius:7px;background:#fff;color:#4a1e8f;font-size:11px;cursor:pointer}
+.permission-icon-btn:hover{border-color:#4a1e8f;background:#f6f3fc}
+.permission-icon-btn.is-danger{color:#b42318}
+.permission-icon-btn.is-danger:hover{border-color:#b42318;background:#fef3f2}
+.perm-modal-backdrop{position:fixed;inset:0;z-index:1050;background:rgba(15,23,42,.55)}
+.perm-modal{position:fixed;inset:0;z-index:1060;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:60px 14px 30px}
+.perm-modal[hidden],.perm-modal-backdrop[hidden]{display:none}
+.perm-dialog{width:min(480px,100%);border-radius:16px;background:#fff;box-shadow:0 24px 60px rgba(15,23,42,.28);overflow:hidden;animation:permPop .16s ease-out}
+.perm-dialog-lg{width:min(760px,100%)}
+.perm-dialog-sm{width:min(420px,100%)}
+@keyframes permPop{from{transform:translateY(10px) scale(.98);opacity:0}to{transform:none;opacity:1}}
+.perm-modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid #e8eaf0;background:linear-gradient(110deg,#fff 0%,#f7f5fc 100%)}
+.perm-modal-head h3{margin:0;color:#172033;font-size:17px;font-weight:800}
+.perm-modal-head h3 i{color:#4a1e8f;margin-right:6px}
+.perm-modal-head.is-danger{background:#fef3f2}
+.perm-modal-head.is-danger h3 i{color:#b42318}
+.perm-modal-close{border:0;background:none;color:#64748b;font-size:26px;line-height:1;cursor:pointer}
+.perm-modal-body{display:flex;flex-direction:column;gap:9px;padding:18px 20px}
+.perm-modal-body label{margin:0;color:#344054;font-size:12px;font-weight:650}
+.perm-modal-body small{color:#667085;font-size:11px}
+.perm-modal-body p{margin:0;color:#25324a;line-height:1.55}
+.perm-modal-foot{display:flex;justify-content:flex-end;gap:10px;padding:13px 20px;border-top:1px solid #e8eaf0;background:#f8fafc}
+body.perm-modal-open{overflow:hidden}
 .permission-role-chips label{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid #dfe3e8;border-radius:999px;background:#fff;font-weight:600;cursor:pointer}
 .permission-role-chips input{accent-color:#4a1e8f}
 @media(max-width:800px){.permission-add-grid,.permission-add-fields{grid-template-columns:1fr}}
@@ -887,6 +1092,138 @@ foreach ($permissions as $permission) {
 (function () {
     'use strict';
 
+    /* ---------- Popups ---------- */
+    const backdrop = document.getElementById('permModalBackdrop');
+    let openModalEl = null;
+    let lastFocus = null;
+
+    function openModal(id) {
+        const modal = document.getElementById(id);
+        if (!modal) return;
+        if (openModalEl) closeModal();
+        lastFocus = document.activeElement;
+        backdrop.hidden = false;
+        modal.hidden = false;
+        openModalEl = modal;
+        document.body.classList.add('perm-modal-open');
+        const first = modal.querySelector('input:not([type=hidden]):not([disabled]), button.btn-primary, button.btn-danger');
+        if (first) setTimeout(function () { first.focus(); }, 30);
+    }
+    function closeModal() {
+        if (!openModalEl) return;
+        openModalEl.hidden = true;
+        backdrop.hidden = true;
+        openModalEl = null;
+        document.body.classList.remove('perm-modal-open');
+        if (lastFocus && lastFocus.focus) lastFocus.focus();
+    }
+    backdrop.addEventListener('click', closeModal);
+    document.querySelectorAll('[data-close-modal]').forEach(function (btn) { btn.addEventListener('click', closeModal); });
+    document.addEventListener('keydown', function (event) { if (event.key === 'Escape') closeModal(); });
+
+    // Message / confirm popup used instead of the browser's alert and confirm boxes.
+    let messageOk = null;
+    window.permMessage = function (text, options) {
+        options = options || {};
+        document.querySelector('#messageModalTitle span').textContent = options.title || 'Notice';
+        document.getElementById('messageModalText').textContent = text;
+        document.getElementById('messageOk').textContent = options.okText || 'OK';
+        document.getElementById('messageCancel').hidden = !options.cancel;
+        messageOk = options.onOk || null;
+        openModal('messageModal');
+    };
+    document.getElementById('messageOk').addEventListener('click', function () {
+        const action = messageOk;
+        messageOk = null;
+        closeModal();
+        if (action) action();
+    });
+
+    function stop(event) { event.preventDefault(); event.stopPropagation(); }
+
+    // Add / rename role.
+    function roleModal(mode, key, name) {
+        const editing = mode === 'edit';
+        document.getElementById('roleFormAction').value = editing ? 'edit_role' : 'add_role';
+        document.getElementById('roleKeyField').value = editing ? key : '';
+        document.getElementById('roleNameField').value = editing ? name : '';
+        document.getElementById('roleModalTitle').innerHTML = editing ? '<i class="fas fa-pen"></i> Rename Role' : '<i class="fas fa-user-tag"></i> Add Role';
+        document.getElementById('roleSubmit').innerHTML = editing ? '<i class="fas fa-save"></i> Save Changes' : '<i class="fas fa-plus"></i> Add Role';
+        document.getElementById('roleModalHelp').textContent = editing
+            ? 'Only the name shown changes; users keep the role.'
+            : "After adding it, tick the role's permissions and save. Give users the role on the Users page.";
+        openModal('roleModal');
+    }
+    document.getElementById('openAddRole')?.addEventListener('click', function () { roleModal('add'); });
+    document.querySelectorAll('[data-edit-role]').forEach(function (btn) {
+        btn.addEventListener('click', function (event) { stop(event); roleModal('edit', btn.dataset.editRole, btn.dataset.name || ''); });
+    });
+
+    // Add / edit permission.
+    function permissionModal(mode, data) {
+        const editing = mode === 'edit';
+        data = data || {};
+        document.getElementById('permissionFormAction').value = editing ? 'edit_permission' : 'add_permission';
+        document.getElementById('permissionIdField').value = editing ? data.id : '';
+        document.getElementById('permNameField').value = editing ? data.name : '';
+        document.getElementById('permModuleField').value = editing ? data.module : '';
+        const key = document.getElementById('permKeyField');
+        key.value = editing ? data.key : '';
+        key.readOnly = editing;
+        document.getElementById('permKeyHint').textContent = editing ? '(cannot be changed)' : '(optional)';
+        document.getElementById('permGrantBlock').hidden = editing;
+        document.querySelectorAll('#permGrantBlock input').forEach(function (box) { box.checked = false; box.disabled = editing; });
+        document.getElementById('permissionModalTitle').innerHTML = editing ? '<i class="fas fa-pen"></i> Edit Permission' : '<i class="fas fa-key"></i> Add Permission';
+        document.getElementById('permissionSubmit').innerHTML = editing ? '<i class="fas fa-save"></i> Save Changes' : '<i class="fas fa-plus"></i> Add Permission';
+        document.getElementById('permissionModalHelp').textContent = editing
+            ? 'Changing the module moves the permission to that group. Who has it does not change.'
+            : 'A new permission only controls something once the website checks its key.';
+        openModal('permissionModal');
+    }
+    document.getElementById('openAddPermission')?.addEventListener('click', function () { permissionModal('add'); });
+    document.querySelectorAll('[data-edit-permission]').forEach(function (btn) {
+        btn.addEventListener('click', function (event) {
+            stop(event);
+            permissionModal('edit', { id: btn.dataset.editPermission, name: btn.dataset.name || '', module: btn.dataset.module || '', key: btn.dataset.key || '' });
+        });
+    });
+
+    // Delete role / permission.
+    function deleteModal(kind, id, name, note) {
+        document.getElementById('deleteFormAction').value = kind === 'role' ? 'delete_role' : 'delete_permission';
+        const roleField = document.getElementById('deleteRoleKey');
+        const permField = document.getElementById('deletePermissionId');
+        roleField.disabled = kind !== 'role';
+        permField.disabled = kind === 'role';
+        roleField.value = kind === 'role' ? id : '';
+        permField.value = kind === 'role' ? '' : id;
+        document.getElementById('deleteModalTitle').innerHTML = '<i class="fas fa-triangle-exclamation"></i> Delete ' + (kind === 'role' ? 'Role' : 'Permission');
+        const text = document.getElementById('deleteModalText');
+        text.textContent = '';
+        text.append('Delete ' + (kind === 'role' ? 'the role ' : 'the permission '));
+        const strong = document.createElement('strong');
+        strong.textContent = name;
+        text.append(strong, '? ' + note);
+        openModal('deleteModal');
+    }
+    document.querySelectorAll('[data-delete-role]').forEach(function (btn) {
+        btn.addEventListener('click', function (event) {
+            stop(event);
+            const users = Number(btn.dataset.users || 0);
+            if (users > 0) {
+                window.permMessage(users + ' user(s) still have the role "' + (btn.dataset.name || '') + '". Give them another role on the Users page before deleting it.', { title: 'Role in use' });
+                return;
+            }
+            deleteModal('role', btn.dataset.deleteRole, btn.dataset.name || '', 'Its permissions are removed too.');
+        });
+    });
+    document.querySelectorAll('[data-delete-permission]').forEach(function (btn) {
+        btn.addEventListener('click', function (event) {
+            stop(event);
+            deleteModal('permission', btn.dataset.deletePermission, btn.dataset.name || '', 'It is taken away from every role and user that has it.');
+        });
+    });
+
     const userSearch = document.getElementById('userSearch');
     const userChecks = document.getElementById('userChecks');
 
@@ -915,17 +1252,6 @@ foreach ($permissions as $permission) {
     });
     document.querySelectorAll('[data-check-none]').forEach(function (btn) {
         btn.addEventListener('click', function () { setGroup(btn.dataset.checkNone, false); });
-    });
-
-    // "Add a role or permission" starts folded.
-    document.querySelectorAll('.permission-collapse-btn').forEach(function (btn) {
-        const panel = document.getElementById(btn.getAttribute('aria-controls'));
-        if (!panel) return;
-        btn.addEventListener('click', function () {
-            const open = btn.getAttribute('aria-expanded') !== 'true';
-            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-            panel.hidden = !open;
-        });
     });
 
     const permissionForm = document.getElementById('permissionsForm');
@@ -1089,21 +1415,22 @@ foreach ($permissions as $permission) {
         });
     }
 
+    let saveConfirmed = false;
     permissionForm.addEventListener('submit', function (event) {
+        if (saveConfirmed) return;
+        event.preventDefault();
         const targetCount = <?= (int) $totalTargets ?>;
         if (targetCount < 1) {
-            event.preventDefault();
-            alert('Select at least one user or role.');
+            window.permMessage('Select at least one user or role.');
             return;
         }
-
-        const confirmed = window.confirm(
-            'Save the selected permissions for all selected users and roles? Existing direct permissions for those targets will be replaced.'
+        window.permMessage(
+            'Save the ticked permissions for the selected users and roles? Their existing permissions on this page will be replaced.',
+            { title: 'Save permissions', okText: 'Save Permissions', cancel: true, onOk: function () {
+                saveConfirmed = true;
+                permissionForm.requestSubmit ? permissionForm.requestSubmit() : permissionForm.submit();
+            } }
         );
-
-        if (!confirmed) {
-            event.preventDefault();
-        }
     });
 
     updateCountAndModules();
