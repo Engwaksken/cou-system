@@ -12,9 +12,56 @@ require_permission('member.profile.view');
 $userId   = (int) ($_SESSION['user_id'] ?? 0);
 $memberId = current_member_id();
 
-if ($userId <= 0 || $memberId <= 0) {
+if ($userId <= 0) {
     http_response_code(403);
     exit('A valid member account could not be identified.');
+}
+
+/*
+| Staff, leaders and admins can reach My Profile without a member record linked to their login
+| (members.user_id). Show their account and how to get a record linked, inside the normal layout,
+| rather than stopping on a bare error.
+*/
+if ($memberId <= 0) {
+    $account = [];
+    $stmt = $conn->prepare('SELECT username, full_name, email, role FROM users WHERE id=? LIMIT 1');
+    if ($stmt) {
+        $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $account = $stmt->get_result()->fetch_assoc() ?: [];
+        $stmt->close();
+    }
+    include __DIR__ . '/../includes/sidebar.php';
+    ?>
+    <div class="main-content">
+        <?php include __DIR__ . '/../includes/topbar.php'; ?>
+        <div class="content-area profile-page">
+            <div class="profile-heading">
+                <div>
+                    <span class="profile-eyebrow">Account</span>
+                    <h1>My Profile</h1>
+                </div>
+            </div>
+            <div class="alert alert-info">
+                <i class="fas fa-circle-info"></i>
+                Your login is not linked to a member record, so there are no member details to show here.
+                If you are also a church member, ask the system administrator to link your member record to this login.
+            </div>
+            <div class="card" style="max-width:560px;padding:20px;">
+                <h3 style="margin-top:0;"><?= mp_h(($account['full_name'] ?? '') !== '' ? $account['full_name'] : ($account['username'] ?? 'Account')) ?></h3>
+                <p><strong>Username:</strong> <?= mp_h($account['username'] ?? '-') ?></p>
+                <p><strong>Email:</strong> <?= mp_h(($account['email'] ?? '') !== '' ? $account['email'] : '-') ?></p>
+                <p><strong>Role:</strong> <?= mp_h(($account['role'] ?? '') !== '' ? ucwords((string)$account['role']) : '-') ?></p>
+                <p style="margin-bottom:0;">
+                    <a class="btn btn-primary" href="<?= mp_h(BASE_URL . 'change-password.php') ?>"><i class="fas fa-key"></i> Change password</a>
+                    <a class="btn btn-secondary" href="<?= mp_h(BASE_URL . 'dashboard.php') ?>">Back to dashboard</a>
+                </p>
+            </div>
+        </div>
+    </div>
+    <?php
+    require_once __DIR__ . '/../includes/footer.php';
+    exit;
 }
 
 /*
