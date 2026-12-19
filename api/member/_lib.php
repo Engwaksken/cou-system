@@ -144,23 +144,21 @@ function mapi_clear_failures(mysqli $conn, string $identifier): void
 /* ------------------------------------------------------------------ members and tokens */
 
 /**
- * Active member account whose membership number or pledge number matches $identifier.
+ * Active member account whose membership number matches $identifier. Pledge numbers do not sign in.
  * Returns null when nothing matches, or when the value matches two different members.
  */
 function mapi_find_member_account(mysqli $conn, string $identifier): ?array
 {
-    $pledgeClause = mapi_column($conn, 'members', 'pledge_no') ? ' OR m.pledge_no=?' : '';
-    $params = $pledgeClause ? [$identifier, $identifier] : [$identifier];
     $rows = mapi_rows(
         $conn,
         "SELECT u.id AS user_id, u.password, m.id AS member_id
          FROM members m JOIN users u ON u.id=m.user_id
-         WHERE (m.member_no=?$pledgeClause)
+         WHERE m.member_no=?
            AND LOWER(TRIM(COALESCE(u.status,'Active')))='active'
            AND LOWER(TRIM(COALESCE(m.status,'Active')))='active'
          LIMIT 2",
-        str_repeat('s', count($params)),
-        $params
+        's',
+        [$identifier]
     );
     return count($rows) === 1 ? $rows[0] : null;
 }

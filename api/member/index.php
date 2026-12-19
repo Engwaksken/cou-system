@@ -3,7 +3,8 @@ declare(strict_types=1);
 
 /**
  * Member mobile app API. Call as api/member/?action=<name>.
- * Sign in with a membership number or pledge number and the member's portal password,
+ * Sign in with a membership number (pledge numbers do not sign in) and the member's portal password;
+ * members who also hold another website role (leader, staff, admin) then enter a code emailed to them,
  * then send "Authorization: Bearer <token>" on every other request.
  * Members can only read their own records and published church content.
  */
@@ -11,6 +12,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../includes/member-content-functions.php';
 require_once __DIR__ . '/_lib.php';
+require_once __DIR__ . '/_auth.php';
 require_once __DIR__ . '/../../includes/member-fields.php';
 require_once __DIR__ . '/../../includes/pledge-types.php';
 require_once __DIR__ . '/../../includes/member-notify.php';
@@ -26,6 +28,8 @@ try {
 
     switch ($action) {
         case 'login':           mapi_action_login($conn); break;
+        case 'verify_login_code': mapi_action_verify_login_code($conn); break;
+        case 'resend_login_code': mapi_action_resend_login_code($conn); break;
         case 'logout':          mapi_action_logout($conn); break;
         case 'me':              mapi_action_me($conn); break;
         case 'change_password': mapi_action_change_password($conn); break;
@@ -64,7 +68,7 @@ function mapi_action_login(mysqli $conn): never
     $identifier = mapi_str($input, 'identifier', 80);
     $password = (string)($input['password'] ?? '');
     $device = mapi_str($input, 'device_name', 120);
-    if ($identifier === '' || $password === '') mapi_fail(422, 'Enter your membership or pledge number and your password.');
+    if ($identifier === '' || $password === '') mapi_fail(422, 'Enter your membership number and your password.');
 
     $key = mb_strtolower($identifier);
     if (mapi_is_locked($conn, $key)) mapi_fail(429, 'Too many failed attempts. Please wait ' . MAPI_LOCK_MINUTES . ' minutes and try again.');
@@ -74,7 +78,7 @@ function mapi_action_login(mysqli $conn): never
     $hash = $account ? (string)$account['password'] : password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT);
     if (!password_verify($password, $hash) || !$account) {
         mapi_record_failure($conn, $key);
-        mapi_fail(401, 'The membership/pledge number or password is incorrect.');
+        mapi_fail(401, 'The membership number or password is incorrect.');
     }
     mapi_clear_failures($conn, $key);
 
@@ -87,10 +91,30 @@ function mapi_action_login(mysqli $conn): never
         }
     }
 
-    $token = mapi_issue_token($conn, (int)$account['user_id'], (int)$account['member_id'], $device);
+    $userId = (int)$account['user_id'];
+    $memberId = (int)$account['member_id'];
+    // Plain members sign straight in; members who also hold another role confirm with an emailed code.
+    $role = (string)(mapi_row($conn, 'SELECT role FROM users WHERE id=? LIMIT 1', 'i', [$userId])['role'] ?? '');
+    if (mapi_has_other_role($role)) {
+        $pending = mapi_start_login_code($conn, $userId, $memberId, $device);
+        mapi_ok([
+            'requires_code' => true,
+            'challenge' => $pending['challenge'],
+            'masked_email' => $pending['masked_email'],
+            'expires_in_minutes' => MAPI_LOGIN_CODE_MINUTES,
+            'message' => 'We emailed a 6-digit sign-in code to ' . $pending['masked_email'] . '. It expires in ' . MAPI_LOGIN_CODE_MINUTES . ' minutes.',
+        ]);
+    }
+    mapi_signed_in($conn, $userId, $memberId, $device);
+}
+
+/** Issues a token and replies with it and the member's profile. */
+function mapi_signed_in(mysqli $conn, int $userId, int $memberId, string $device): never
+{
+    $token = mapi_issue_token($conn, $userId, $memberId, $device);
     $mustChange = false;
     try {
-        $flag = mapi_row($conn, 'SELECT must_change_password FROM users WHERE id=? LIMIT 1', 'i', [(int)$account['user_id']]);
+        $flag = mapi_row($conn, 'SELECT must_change_password FROM users WHERE id=? LIMIT 1', 'i', [$userId]);
         $mustChange = (int)($flag['must_change_password'] ?? 0) === 1;
     } catch (Throwable $e) {
         // Older database without the column: nothing to change.
@@ -99,8 +123,58 @@ function mapi_action_login(mysqli $conn): never
         'token' => $token,
         'must_change_password' => $mustChange,
         'expires_in_days' => MAPI_TOKEN_DAYS,
-        'member' => mapi_member_profile($conn, (int)$account['member_id']),
+        'member' => mapi_member_profile($conn, $memberId),
     ]);
+}
+
+/** Second step of a sign-in for members with another role: the emailed code. */
+function mapi_action_verify_login_code(mysqli $conn): never
+{
+    mapi_require_method('POST');
+    $input = mapi_input();
+    $challenge = strtolower(mapi_str($input, 'challenge', 64));
+    $code = preg_replace('/\D+/', '', mapi_str($input, 'code', 12)) ?? '';
+    $pending = mapi_find_login_code($conn, $challenge);
+    if (!$pending) mapi_fail(410, 'This sign-in has expired. Please sign in again.');
+    if (strlen($code) !== 6) mapi_fail(422, 'Enter the 6-digit code from the email.');
+    $id = (int)$pending['id'];
+    if (!password_verify($code, (string)$pending['code_hash'])) {
+        $stmt = $conn->prepare('UPDATE member_api_login_codes SET attempts=attempts+1 WHERE id=?');
+        $stmt->bind_param('i', $id);
+        $stmt->execute();
+        $stmt->close();
+        $left = MAPI_LOGIN_CODE_MAX_TRIES - (int)$pending['attempts'] - 1;
+        if ($left <= 0) mapi_fail(410, 'Too many incorrect codes. Please sign in again.');
+        mapi_fail(422, "Incorrect code. $left attempt(s) remaining.");
+    }
+    $stmt = $conn->prepare('UPDATE member_api_login_codes SET used_at=NOW() WHERE id=?');
+    $stmt->bind_param('i', $id);
+    $stmt->execute();
+    $stmt->close();
+    mapi_signed_in($conn, (int)$pending['user_id'], (int)$pending['member_id'], (string)($pending['device_name'] ?? ''));
+}
+
+/** Emails a new code for a pending sign-in (at most once a minute). */
+function mapi_action_resend_login_code(mysqli $conn): never
+{
+    mapi_require_method('POST');
+    $challenge = strtolower(mapi_str(mapi_input(), 'challenge', 64));
+    $pending = mapi_find_login_code($conn, $challenge);
+    if (!$pending) mapi_fail(410, 'This sign-in has expired. Please sign in again.');
+    $wait = 60 - (time() - strtotime((string)$pending['last_sent_at']));
+    if ($wait > 0) mapi_fail(429, "Please wait $wait seconds before asking for another code.");
+    $contact = mapi_login_code_contact($conn, (int)$pending['user_id'], (int)$pending['member_id']);
+    if ($contact['email'] === '') mapi_fail(422, 'Your account needs an email address for the sign-in code. Please ask the church office to add one.');
+    $code = (string)random_int(100000, 999999);
+    if (!mapi_send_login_code($conn, $contact, $code)) mapi_fail(502, 'The sign-in code could not be emailed. Please try again later.');
+    $hash = password_hash($code, PASSWORD_DEFAULT);
+    $expires = date('Y-m-d H:i:s', time() + MAPI_LOGIN_CODE_MINUTES * 60);
+    $id = (int)$pending['id'];
+    $stmt = $conn->prepare('UPDATE member_api_login_codes SET code_hash=?, attempts=0, last_sent_at=NOW(), expires_at=? WHERE id=?');
+    $stmt->bind_param('ssi', $hash, $expires, $id);
+    $stmt->execute();
+    $stmt->close();
+    mapi_ok(['message' => 'A new code was sent to ' . mapi_mask_email($contact['email']) . '.']);
 }
 
 function mapi_action_logout(mysqli $conn): never
@@ -161,7 +235,7 @@ function mapi_action_change_password(mysqli $conn): never
 }
 
 /**
- * Sends a 6-digit reset code to the phone and email on file for a membership or pledge number.
+ * Sends a 6-digit reset code to the phone and email on file for a membership number.
  * The reply is the same whether or not the number matched, so it cannot be used to find valid numbers.
  */
 function mapi_action_forgot_password(mysqli $conn): never
@@ -169,7 +243,7 @@ function mapi_action_forgot_password(mysqli $conn): never
     mapi_require_method('POST');
     if (!mapi_table($conn, 'member_api_password_resets')) mapi_fail(503, 'Password reset is not set up yet. Please contact the church office.');
     $identifier = mapi_str(mapi_input(), 'identifier', 80);
-    if ($identifier === '') mapi_fail(422, 'Enter your membership or pledge number.');
+    if ($identifier === '') mapi_fail(422, 'Enter your membership number.');
 
     $key = mb_strtolower($identifier);
     $ip = mapi_client_ip();
@@ -223,7 +297,7 @@ function mapi_action_reset_password(mysqli $conn): never
     $code = mapi_str($input, 'code', 10);
     $new = (string)($input['new_password'] ?? '');
     $confirm = (string)($input['confirm_password'] ?? '');
-    if ($identifier === '' || $code === '') mapi_fail(422, 'Enter your membership or pledge number and the code you received.');
+    if ($identifier === '' || $code === '') mapi_fail(422, 'Enter your membership number and the code you received.');
 
     $key = mb_strtolower($identifier);
     if (mapi_is_locked($conn, $key)) mapi_fail(429, 'Too many failed attempts. Please wait ' . MAPI_LOCK_MINUTES . ' minutes and try again.');
