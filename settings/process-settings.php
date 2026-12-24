@@ -4,9 +4,9 @@ ob_start();
 header('Content-Type: application/json; charset=utf-8');
 
 try {
-    require_once '../config/db.php';
+    require_once '../config/config.php';
+    require_permission_json('settings.manage');
     require_once '../includes/site-fonts.php';
-    if (session_status() === PHP_SESSION_NONE) { session_start(); }
     if (!isset($conn) || !($conn instanceof mysqli)) { throw new Exception('Database connection not found.'); }
     $conn->set_charset('utf8mb4');
     while (ob_get_level() > 1) { ob_end_clean(); }

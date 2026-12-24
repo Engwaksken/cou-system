@@ -19,6 +19,8 @@ function requireLogin() {
         && !in_array(basename((string)($_SERVER['SCRIPT_NAME'] ?? '')), ['change-password.php', 'logout.php'], true)) {
         header('Location: ' . BASE_URL . 'change-password.php'); exit;
     }
+    enforce_member_read_only();
+    enforce_area_access();
 }
 function isAdmin() { return isset($_SESSION['role']) && $_SESSION['role'] === 'admin'; }
 

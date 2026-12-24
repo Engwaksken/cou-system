@@ -7,8 +7,8 @@ header('Content-Type: application/json; charset=utf-8');
 @ini_set('display_errors', '0');
 @set_time_limit(25);
 
-require_once '../config/db.php';
-if (session_status() === PHP_SESSION_NONE) { session_start(); }
+require_once '../config/config.php';
+require_permission_json('bulk_messages.view');
 if (file_exists('../config/mail-function.php')) { require_once '../config/mail-function.php'; }
 if (file_exists('../config/sms-function.php')) { require_once '../config/sms-function.php'; }
 

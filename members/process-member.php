@@ -25,6 +25,11 @@ if (!isset($conn) || !($conn instanceof mysqli)) {
 $conn->set_charset('utf8mb4');
 
 
+// Member records are private: only signed-in users with access to Members get past this point.
+if (strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest') require_permission_json('members.view');
+requireLogin();
+enforce_current_page_permission();
+
 function json_out(array $payload): void
 {
     while (ob_get_level() > 0) ob_end_clean();
