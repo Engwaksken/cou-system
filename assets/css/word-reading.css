@@ -1,0 +1,32 @@
+/* Daily Word Reading (worship_resources/word-reading.php) */
+.wr-periods { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.wr-periods a { padding: 8px 16px; border: 1px solid var(--border); border-radius: 999px; background: var(--white); color: var(--text); font-weight: 600; text-decoration: none; }
+.wr-periods a.active { border-color: var(--primary); background: var(--primary); color: #fff; }
+.wr-note, .wr-help { margin: 0 0 14px; color: var(--text-muted); }
+.wr-card { margin-bottom: 18px; padding: 20px 22px; }
+.wr-card h3 { margin: 0 0 10px; font-size: 18px; }
+.wr-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.wr-chart { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 170px; padding-top: 22px; border-bottom: 1px solid var(--border); }
+.wr-peak { position: absolute; top: 0; left: 0; color: var(--text-muted); font-size: 13px; }
+.wr-day { position: relative; flex: 1 1 0; display: flex; align-items: flex-end; justify-content: center; height: 100%; min-width: 0; }
+.wr-day i { width: 100%; max-width: 42px; min-height: 1px; border-radius: 4px 4px 0 0; background: var(--primary); }
+.wr-day:hover i, .wr-day:focus-visible i { background: var(--primary-lt); }
+.wr-day:focus-visible { outline: 2px solid var(--accent); }
+.wr-day:hover::after, .wr-day:focus-visible::after { content: attr(data-tip); position: absolute; top: -20px; left: 50%; z-index: 2; padding: 5px 10px; border-radius: 8px; background: #1e1e2d; color: #fff; font-size: 13px; white-space: nowrap; transform: translateX(-50%); }
+.wr-day:nth-child(-n+3):hover::after, .wr-day:nth-child(-n+3):focus-visible::after { left: 0; transform: none; }
+.wr-day:nth-last-child(-n+2):hover::after, .wr-day:nth-last-child(-n+2):focus-visible::after { right: 0; left: auto; transform: none; }
+.wr-axis { display: flex; justify-content: space-between; margin-top: 6px; color: var(--text-muted); font-size: 13px; }
+.wr-table small { display: block; color: var(--text-muted); }
+.wr-table td { vertical-align: middle; }
+.wr-rate { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.wr-rate span { flex: 1 1 auto; width: 110px; min-width: 60px; height: 10px; overflow: hidden; border-radius: 5px; background: var(--primary-fade); }
+.wr-rate i { display: block; height: 100%; border-radius: 0 5px 5px 0; background: var(--primary); }
+.wr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 767px) {
+  .wr-card { padding: 16px; }
+  .wr-table, .wr-table tbody, .wr-table tr, .wr-table td { display: block; width: 100%; min-width: 0 !important; }
+  .wr-table thead { display: none; }
+  .wr-table tr { padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .wr-table td { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 5px 0 !important; border: 0 !important; text-align: right; }
+  .wr-table td[data-label]::before { content: attr(data-label); color: var(--text-muted); font-size: 13px; text-align: left; }
+}

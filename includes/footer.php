@@ -1,7 +1,7 @@
     </div><!-- /.content-area -->
   </div><!-- /.main-content -->
 </div><!-- /.cms-layout -->
-<link rel="stylesheet" href="<?= BASE_URL ?>assets/css/statistics.css?v=1">
+<link rel="stylesheet" href="<?= BASE_URL ?>assets/css/statistics.css?v=2">
 <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/form-tabs.css?v=<?= (int) @filemtime(__DIR__ . '/../assets/css/form-tabs.css') ?>">
 <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/modal-forms.css?v=<?= (int) @filemtime(__DIR__ . '/../assets/css/modal-forms.css') ?>">
 <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/content-bulk.css?v=<?= (int) @filemtime(__DIR__ . '/../assets/css/content-bulk.css') ?>">
@@ -40,6 +40,9 @@
 </div>
 <script src="<?= BASE_URL ?>assets/js/row-actions.js?v=<?= (int) @filemtime(__DIR__ . '/../assets/js/row-actions.js') ?>"></script>
 <script src="<?= BASE_URL ?>assets/js/main.js?v=<?= (int) @filemtime(__DIR__ . '/../assets/js/main.js') ?>"></script>
+<?php if (is_member_user() || basename(dirname((string)($_SERVER['SCRIPT_NAME'] ?? ''))) === 'member'): require_once __DIR__ . '/member-feed.php'; if (is_member_user()) { member_tab_bar(); member_prayer_popup($conn); } ?>
+<script src="<?= BASE_URL ?>assets/js/member-ui.js?v=<?= (int) @filemtime(__DIR__ . '/../assets/js/member-ui.js') ?>"></script>
+<?php endif; ?>
 <script src="<?= BASE_URL ?>assets/js/accessibility.js?v=3"></script>
 <script src="<?= BASE_URL ?>assets/js/bulk-delete.js?v=1"></script>
 <script src="<?= BASE_URL ?>assets/js/form-tabs.js?v=<?= (int) @filemtime(__DIR__ . '/../assets/js/form-tabs.js') ?>"></script>

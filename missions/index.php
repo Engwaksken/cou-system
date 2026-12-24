@@ -63,8 +63,8 @@ function ms_member_options(array $members) {
     <div class="ms-stat-card"><div class="ms-stat-icon"><i class="fas fa-calendar-alt"></i></div><div><div class="ms-stat-value" id="statUpcoming">0</div><div class="ms-stat-label">Planned / Ongoing</div></div></div>
     <div class="ms-stat-card"><div class="ms-stat-icon"><i class="fas fa-cross"></i></div><div><div class="ms-stat-value" id="statSouls">0</div><div class="ms-stat-label">Souls Won</div></div></div>
     <div class="ms-stat-card"><div class="ms-stat-icon"><i class="fas fa-users"></i></div><div><div class="ms-stat-value" id="statReached">0</div><div class="ms-stat-label">People Reached</div></div></div>
-    <div class="ms-stat-card"><div class="ms-stat-icon"><i class="fas fa-hand-holding-usd"></i></div><div><div class="ms-stat-value" id="statIncome">UGX 0</div><div class="ms-stat-label">Money Raised</div></div></div>
-    <div class="ms-stat-card"><div class="ms-stat-icon"><i class="fas fa-receipt"></i></div><div><div class="ms-stat-value" id="statExpense">UGX 0</div><div class="ms-stat-label">Money Spent</div></div></div>
+    <div class="ms-stat-card church-total"><div class="ms-stat-icon"><i class="fas fa-hand-holding-usd"></i></div><div><div class="ms-stat-value" id="statIncome">UGX 0</div><div class="ms-stat-label">Money Raised</div></div></div>
+    <div class="ms-stat-card church-total"><div class="ms-stat-icon"><i class="fas fa-receipt"></i></div><div><div class="ms-stat-value" id="statExpense">UGX 0</div><div class="ms-stat-label">Money Spent</div></div></div>
 </div>
 
 <div class="page-toolbar">

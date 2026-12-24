@@ -260,6 +260,14 @@ try {
             $params[] = $member;
         }
 
+        // Not a top leader: only the latest Sunday, whatever filters were sent.
+        $sunday = finance_scope_date();
+        if ($sunday !== null) {
+            $where = ['DATE(t.tithe_date) = ?'];
+            $types = 's';
+            $params = [$sunday];
+        }
+
         $sql = "
             SELECT
                 t.*,
@@ -317,6 +325,7 @@ try {
         if ($periodYear < 2000 || $periodYear > 2100) $periodYear = (int)date('Y');
         if ($date === '') $date = date('Y-m-d');
 
+        $before = $action === 'update' ? finance_row($conn, 'tithe', $id) : null;
         if ($action === 'update' && $id > 0) {
             $stmt = $conn->prepare("UPDATE tithe SET member_id = NULLIF(?,0), amount = ?, period_month = ?, period_year = ?, tithe_date = ?, payment_method = ?, notes = ? WHERE id = ?");
             $stmt->bind_param('idiisssi', $member, $amount, $periodMonth, $periodYear, $date, $method, $notes, $id);
@@ -351,6 +360,7 @@ try {
             $msg = 'Tithe recorded successfully.';
         }
 
+        finance_log_saved($conn, 'tithe', $titheId, $before);
         save_receipt_row($titheId, $receiptNo, $member, $amount, $date, $method, $notes);
 
         $row = get_tithe_with_member($titheId);
@@ -375,6 +385,7 @@ try {
     if ($action === 'delete') {
         $id = (int)($_POST['id'] ?? 0);
         if ($id <= 0) out(['success' => false, 'message' => 'Invalid record.']);
+        finance_log_removed($conn, 'tithe', $id);
         $stmt = $conn->prepare('DELETE FROM tithe WHERE id = ?');
         $stmt->bind_param('i', $id);
         $stmt->execute();

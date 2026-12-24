@@ -30,6 +30,8 @@ $hasThanksgiving = tgv_table_exists($conn, 'thanksgiving');
 $hasMembers = tgv_table_exists($conn, 'members');
 $from = tgv_h($_GET['from'] ?? date('Y-m-01'));
 $to = tgv_h($_GET['to'] ?? date('Y-m-d'));
+$sundayOnly = finance_scope_date();
+if ($sundayOnly) $from = $to = $sundayOnly;
 
 $periodTotal = $hasThanksgiving ? tgv_scalar($conn, "SELECT COALESCE(SUM(amount),0) FROM thanksgiving WHERE thanksgiving_date BETWEEN '".$conn->real_escape_string($from)."' AND '".$conn->real_escape_string($to)."'") : 0;
 $yearTotal = $hasThanksgiving ? tgv_scalar($conn, "SELECT COALESCE(SUM(amount),0) FROM thanksgiving WHERE YEAR(thanksgiving_date)=YEAR(CURDATE())") : 0;
@@ -60,17 +62,20 @@ $recordsCount = $hasThanksgiving ? tgv_scalar($conn, "SELECT COUNT(*) FROM thank
 <div class="tgv-card"><div class="tgv-empty"><strong>Setup required:</strong> thanksgiving table was not found.</div></div>
 <?php else: ?>
 
+<?= finance_scope_notice() ?>
 <div class="stats-grid module-stats-grid">
-  <div class="stat-card"><div class="stat-icon"><i class="fas fa-calendar-check"></i></div><div><div class="stat-value" id="statPeriod">UGX <?= number_format($periodTotal) ?></div><div class="stat-label">Selected Period</div></div></div>
+  <div class="stat-card"><div class="stat-icon"><i class="fas fa-calendar-check"></i></div><div><div class="stat-value" id="statPeriod">UGX <?= number_format($periodTotal) ?></div><div class="stat-label"><?= $sundayOnly ? 'Sunday ' . date('j F Y', strtotime($sundayOnly)) : 'Selected Period' ?></div></div></div>
+  <?php if (!$sundayOnly): ?>
   <div class="stat-card"><div class="stat-icon"><i class="fas fa-calendar-alt"></i></div><div><div class="stat-value" id="statMonth">UGX <?= number_format($monthTotal) ?></div><div class="stat-label">This Month</div></div></div>
   <div class="stat-card"><div class="stat-icon"><i class="fas fa-chart-line"></i></div><div><div class="stat-value" id="statYear">UGX <?= number_format($yearTotal) ?></div><div class="stat-label">This Year</div></div></div>
-  <div class="stat-card"><div class="stat-icon"><i class="fas fa-receipt"></i></div><div><div class="stat-value" id="statRecords"><?= number_format($recordsCount) ?></div><div class="stat-label">Period Records</div></div></div>
+  <?php endif; ?>
+  <div class="stat-card"><div class="stat-icon"><i class="fas fa-receipt"></i></div><div><div class="stat-value" id="statRecords"><?= number_format($recordsCount) ?></div><div class="stat-label"><?= $sundayOnly ? 'Records That Sunday' : 'Period Records' ?></div></div></div>
 </div>
 
 <div class="tgv-card">
   <div class="page-toolbar">
     <div class="page-toolbar-search"><i class="fas fa-search"></i><input type="text" id="tgvSearch" placeholder="Search receipt, giver, reason, method..."></div>
-    <div class="page-toolbar-filters">
+    <div class="page-toolbar-filters"<?= $sundayOnly ? ' hidden style="display:none"' : '' ?>>
       <input type="date" id="filterFrom" value="<?= $from ?>" title="From date" aria-label="From date">
       <input type="date" id="filterTo" value="<?= $to ?>" title="To date" aria-label="To date">
     </div>
@@ -181,8 +186,8 @@ $recordsCount = $hasThanksgiving ? tgv_scalar($conn, "SELECT COUNT(*) FROM thank
   function renderStats(stats) {
     if (!stats) return;
     qs('#statPeriod').textContent = money(stats.period_total);
-    qs('#statMonth').textContent = money(stats.month_total);
-    qs('#statYear').textContent = money(stats.year_total);
+    if (qs('#statMonth')) qs('#statMonth').textContent = money(stats.month_total);
+    if (qs('#statYear')) qs('#statYear').textContent = money(stats.year_total);
     qs('#statRecords').textContent = Number(stats.period_records || 0).toLocaleString();
   }
 

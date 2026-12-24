@@ -4,9 +4,10 @@ requireLogin();
 // Quick stats for reports dashboard
 $total_members = numRows("SELECT id FROM members WHERE status='Active'");
 $total_youth   = numRows("SELECT id FROM youth");
-$total_contrib = fetchOne("SELECT COALESCE(SUM(amount),0) as t FROM contributions")['t'];
 $total_birds   = numRows("SELECT id FROM birds");
 $active_alloc  = numRows("SELECT id FROM bird_allocations WHERE status='Active'");
+$seeFinances   = can_view_financials();
+$total_contrib = !$seeFinances ? 0 : fetchOne("SELECT COALESCE(SUM(amount),0) as t FROM contributions")['t'];
 ?>
 <?php include '../includes/header.php'; ?>
 <?php include '../includes/sidebar.php'; ?>
@@ -15,8 +16,9 @@ $active_alloc  = numRows("SELECT id FROM bird_allocations WHERE status='Active'"
 <div class="content-area">
 <div class="page-header">
   <h2><i class="fas fa-chart-bar"></i> Reports Centre</h2>
-  <a href="finance.php" class="btn btn-primary"><i class="fas fa-file-invoice-dollar"></i> Financial Statements Dashboard</a>
+  <?php if ($seeFinances): ?><a href="finance.php" class="btn btn-primary"><i class="fas fa-file-invoice-dollar"></i> Financial Statements Dashboard</a><?php endif; ?>
 </div>
+<?php if ($seeFinances): ?>
 <!-- Financial Statements Hero Card -->
 <div class="card mb-4" style="background:linear-gradient(135deg,#4a1e8f,#7b3fcf);color:#fff;border:none">
   <div class="card-body d-flex align-items-center justify-content-between p-4">
@@ -29,17 +31,18 @@ $active_alloc  = numRows("SELECT id FROM bird_allocations WHERE status='Active'"
     <div style="font-size:4rem;opacity:.3"></div>
   </div>
 </div>
+<?php endif; ?>
 <h5 class="mb-3 text-muted"><i class="fas fa-print mr-1"></i> Document Reports</h5>
-<div class="alert alert-light border d-flex justify-content-between align-items-center"><span><i class="fas fa-receipt text-danger mr-2"></i>Record and review operating expenses</span><a href="../expenses/" class="btn btn-sm btn-primary">Manage Expenses</a></div>
+<?php if ($seeFinances): ?><div class="alert alert-light border d-flex justify-content-between align-items-center"><span><i class="fas fa-receipt text-danger mr-2"></i>Record and review operating expenses</span><a href="../expenses/" class="btn btn-sm btn-primary">Manage Expenses</a></div><?php endif; ?>
 <div class="row">
   <!-- Warden's Weekly Report -->
   <div class="col-md-4 mb-4">
     <div class="card report-card h-100">
       <div class="card-body text-center">
         <div class="report-icon" style="background:#0f766e"><i class="fas fa-clipboard-list"></i></div>
-        <h5 class="mt-3">Warden's Weekly Report</h5>
-        <p class="text-muted">One week of offertory per service with who counted and witnessed it, other income, expenses and balance.</p>
-        <div class="badge badge-info mb-3">Week of <?=date('d M', strtotime('monday this week'))?></div>
+        <h5 class="mt-3"><?= $seeFinances ? "Warden's Weekly Report" : "Warden's Sunday Report" ?></h5>
+        <p class="text-muted"><?= $seeFinances ? 'One week of offertory per service with who counted and witnessed it, other income, expenses and balance.' : 'The latest Sunday\'s offertory per service, with who counted and witnessed it, and the other collections of that day.' ?></p>
+        <div class="badge badge-info mb-3"><?= $seeFinances ? 'Week of ' . date('d M', strtotime('monday this week')) : date('D d M', strtotime(finance_sunday())) ?></div>
         <div class="d-flex justify-content-center gap-2">
           <a href="warden_weekly.php" class="btn btn-primary btn-sm"><i class="fas fa-eye"></i> Preview</a>
           <a href="warden_weekly.php?pdf=1" class="btn btn-danger btn-sm"><i class="fas fa-file-pdf"></i> PDF</a>
@@ -94,6 +97,7 @@ $active_alloc  = numRows("SELECT id FROM bird_allocations WHERE status='Active'"
       </div>
     </div>
   </div>
+  <?php if ($seeFinances): ?>
   <!-- Contributions Report -->
   <div class="col-md-4 mb-4">
     <div class="card report-card h-100">
@@ -109,6 +113,7 @@ $active_alloc  = numRows("SELECT id FROM bird_allocations WHERE status='Active'"
       </div>
     </div>
   </div>
+  <?php endif; ?>
   <!-- Attendance Report -->
   <div class="col-md-4 mb-4">
     <div class="card report-card h-100">

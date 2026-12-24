@@ -62,9 +62,11 @@ if (mn_has_table($conn, 'events')) {
     }
 }
 
+// Programs for chosen departments are not announced to everyone.
+$forEveryone = mn_has_table($conn, 'church_program_departments') ? ' AND NOT EXISTS (SELECT 1 FROM church_program_departments d WHERE d.program_id=church_programs.id)' : '';
 if (mn_has_table($conn, 'church_programs')) {
     $rows = mn_rows($conn, "SELECT id, title, program_date, start_time, venue FROM church_programs
-        WHERE program_date>=CURDATE() AND COALESCE(status,'Scheduled') NOT IN ('Draft','Cancelled')");
+        WHERE program_date>=CURDATE() AND COALESCE(status,'Scheduled') NOT IN ('Draft','Cancelled')$forEveryone");
     foreach ($rows as $p) {
         $item('programs', 'program:' . $p['id'], 'Upcoming: ' . $p['title'], $when($p['program_date'], $p['start_time'], $p['venue']));
     }
@@ -77,11 +79,55 @@ if (mn_has_table($conn, 'department_tips')) {
     }
 }
 
+// Service summaries (lessons from the last two weeks' services), once they are published.
+if (mn_has_table($conn, 'church_services') && mn_has_column($conn, 'church_services', 'lessons_learnt')) {
+    $byAudience = mn_has_column($conn, 'church_services', 'audience') ? " AND audience<>'Selected Departments'" : '';
+    $rows = mn_rows($conn, "SELECT id, service_title, theme, lessons_learnt FROM church_services
+        WHERE status NOT IN ('Draft','Cancelled','Upcoming') AND service_date BETWEEN CURDATE() - INTERVAL 14 DAY AND CURDATE()
+        AND TRIM(COALESCE(lessons_learnt,''))<>''$byAudience");
+    foreach ($rows as $s) {
+        $item('word', 'service_summary:' . $s['id'], 'Service summary: ' . (trim((string)$s['theme']) ?: $s['service_title']), $short($s['lessons_learnt']));
+    }
+}
+
+// The Word for today, each morning from 6 am at the church.
+require_once __DIR__ . '/../includes/access.php';
+if (!$init && (int)church_now()->format('G') >= 6) {
+    require_once __DIR__ . '/../includes/member-content-functions.php';
+    $word = mc_daily_word($conn);
+    $item('word', 'daily_word:' . church_now()->format('Y-m-d'), 'Word for today: ' . $word['reference'],
+        $short($word['verse_text'], 400) . ($word['reflection'] !== '' ? "\n\n" . $short($word['reflection'], 300) : ''));
+}
+
+// Today's devotional, with the Word for today.
+if (!$init && (int)church_now()->format('G') >= 6) {
+    require_once __DIR__ . '/../includes/fellowship-functions.php';
+    $devotional = fw_today_devotional($conn, 0);
+    if ($devotional) $item('word', 'devotional:' . $devotional['id'], 'Today\'s devotional: ' . $devotional['title'], $short($devotional['body'], 300));
+}
+
+// Prayer time, to members who are signed in to the app. Skipped once they have answered the popup, during a snooze, or when more than
+// half an hour late. Not listed under Notifications in the app, so it is removed after a week.
+require_once __DIR__ . '/../includes/prayer-reminders.php';
+if (!$init && pr_ready($conn)) {
+    require_once __DIR__ . '/../includes/member-content-functions.php';
+    $prayer = mc_prayer_now($conn);
+    $withPhone = array_map(fn($r) => (int)$r['member_id'], mn_rows($conn, 'SELECT DISTINCT member_id FROM member_push_devices'));
+    foreach (array_intersect($withPhone, mn_recipients($conn)) as $memberId) {
+        $settings = pr_settings($conn, $memberId);
+        $current = pr_current_slot($settings, church_now());
+        if (!$current || $current['minutes'] >= 30 || !pr_due($settings, church_now())['due']) continue;
+        mn_enqueue($conn, $memberId, 'prayer', 'prayer:' . $current['slot'], 'It is time to pray', $prayer['title'], ['push']);
+        $queued++;
+    }
+    mn_exec($conn, "DELETE FROM member_notifications WHERE category='prayer' AND created_at < NOW() - INTERVAL 7 DAY");
+}
+
 // Day-before reminders, sent from 8 am. Not recorded on the first run, so tomorrow's still go out.
 if (!$init && (int)date('G') >= 8) {
     if (mn_has_table($conn, 'church_programs')) {
         $rows = mn_rows($conn, "SELECT id, title, program_date, start_time, venue FROM church_programs
-            WHERE program_date=CURDATE() + INTERVAL 1 DAY AND COALESCE(status,'Scheduled') NOT IN ('Draft','Cancelled')");
+            WHERE program_date=CURDATE() + INTERVAL 1 DAY AND COALESCE(status,'Scheduled') NOT IN ('Draft','Cancelled')$forEveryone");
         foreach ($rows as $p) {
             $item('reminders', 'program_reminder:' . $p['id'], 'Tomorrow: ' . $p['title'], $when($p['program_date'], $p['start_time'], $p['venue']));
         }
@@ -127,9 +173,8 @@ foreach ($pledgePayments as $pay) {
     $queued++;
 }
 
+// Tithe, thanksgiving, offertory and Good Samaritan giving is not shown to members, so it is not notified here.
 $givingTypes = [
-    'tithe' => ['Tithe', 'tithe_date'],
-    'thanksgiving' => ['Thanksgiving', 'thanksgiving_date'],
     'contributions' => ['Contribution', 'contributed_on'],
 ];
 foreach ($givingTypes as $table => [$label, $dateCol]) {

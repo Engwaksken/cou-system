@@ -2,7 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/../includes/header.php';
 require_once __DIR__.'/_helpers.php';
-require_permission('member.dashboard.view');
+require_permission('dashboard.view');
 $token=(string)($_GET['token']??'');$report=$_SESSION['mp_pdf'][$token]??null;
 if(!$report||($report['created']??0)<time()-1800){http_response_code(404);exit('The PDF report has expired. Return to the page and export again.');}
 $autoloads=[__DIR__.'/../vendor/autoload.php',__DIR__.'/../../vendor/autoload.php'];$loaded=false;foreach($autoloads as $a){if(is_file($a)){require_once $a;$loaded=true;break;}}

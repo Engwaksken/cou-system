@@ -38,7 +38,9 @@ if (!function_exists('activity_log_ensure_table')) {
           DEFAULT CHARSET=utf8mb4
           COLLATE=utf8mb4_unicode_ci";
 
-        $ready = $conn->query($sql) === true;
+        // CREATE TABLE ends an open transaction even when the table is there, so look first.
+        $found = $conn->query("SHOW TABLES LIKE 'activity_logs'");
+        $ready = ($found && $found->num_rows > 0) || $conn->query($sql) === true;
 
         if (!$ready) {
             error_log('[activity-logger.php] Unable to create/check activity_logs table: ' . $conn->error);

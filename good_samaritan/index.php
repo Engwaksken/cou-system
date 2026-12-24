@@ -48,10 +48,11 @@ if (gs_page_table_exists($conn, 'members')) {
 <div class="card"><div class="card-body"><strong>Setup required:</strong> the good_samaritan table was not found. Run <code>database/good_samaritan.sql</code>.</div></div>
 <?php else: ?>
 
+<?php $sundayOnly = finance_scope_date(); echo finance_scope_notice(); ?>
 <div class="gs-stats-grid">
     <div class="gs-stat-card"><div class="gs-stat-icon"><i class="fas fa-receipt"></i></div><div><div class="gs-stat-value" id="statCount">0</div><div class="gs-stat-label">Records</div></div></div>
-    <div class="gs-stat-card"><div class="gs-stat-icon"><i class="fas fa-coins"></i></div><div><div class="gs-stat-value" id="statTotal">UGX 0</div><div class="gs-stat-label">Total Collected</div></div></div>
-    <div class="gs-stat-card"><div class="gs-stat-icon"><i class="fas fa-calendar-alt"></i></div><div><div class="gs-stat-value" id="statMonth">UGX 0</div><div class="gs-stat-label">This Month</div></div></div>
+    <div class="gs-stat-card"><div class="gs-stat-icon"><i class="fas fa-coins"></i></div><div><div class="gs-stat-value" id="statTotal">UGX 0</div><div class="gs-stat-label"><?= $sundayOnly ? 'Collected That Sunday' : 'Total Collected' ?></div></div></div>
+    <div class="gs-stat-card"<?= $sundayOnly ? ' style="display:none"' : '' ?>><div class="gs-stat-icon"><i class="fas fa-calendar-alt"></i></div><div><div class="gs-stat-value" id="statMonth">UGX 0</div><div class="gs-stat-label">This Month</div></div></div>
     <div class="gs-stat-card"><div class="gs-stat-icon"><i class="fas fa-users"></i></div><div><div class="gs-stat-value" id="statMembers">0</div><div class="gs-stat-label">Giving Members</div></div></div>
 </div>
 

@@ -100,7 +100,7 @@
 
 .church-stat span {
     display: block;
-    color: rgba(255, 255, 255, .88);
+    color: var(--text-muted, #6b7280);
     font-size: 12px;
     line-height: 1.35;
     white-space: normal;
@@ -1192,3 +1192,8 @@
         padding-left: 11px;
     }
 }
+
+/* Tabs between the member content pages */
+.mc-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.mc-tabs a{padding:8px 14px;border:1px solid var(--border,#ddd);border-radius:8px;background:#fff;color:#333;text-decoration:none;font-weight:600}
+.mc-tabs a.active,.mc-tabs a:hover{background:var(--primary,#4a1e8f);border-color:var(--primary,#4a1e8f);color:#fff}

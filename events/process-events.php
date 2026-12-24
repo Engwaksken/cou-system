@@ -156,7 +156,8 @@ if ($action === 'list') {
         'upcoming' => (int)ev_scalar($conn, "SELECT COUNT(*) FROM events WHERE event_date >= '" . $conn->real_escape_string($today) . "'"),
         'past' => (int)ev_scalar($conn, "SELECT COUNT(*) FROM events WHERE event_date < '" . $conn->real_escape_string($today) . "'"),
         'today' => (int)ev_scalar($conn, "SELECT COUNT(*) FROM events WHERE event_date = '" . $conn->real_escape_string($today) . "'"),
-        'budget' => (float)ev_scalar($conn, "SELECT COALESCE(SUM(budget),0) FROM events"),
+        // The budgets of all events together are for top leaders.
+        'budget' => can_view_financials() ? (float)ev_scalar($conn, "SELECT COALESCE(SUM(budget),0) FROM events") : 0.0,
         'types' => (int)ev_scalar($conn, "SELECT COUNT(DISTINCT event_type) FROM events WHERE COALESCE(event_type,'') <> ''")
     ];
 

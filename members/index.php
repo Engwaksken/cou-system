@@ -73,6 +73,8 @@ $status  = trim((string)($_GET['status']??''));
 $dateFrom = trim((string)($_GET['date_from']??''));
 $dateTo   = trim((string)($_GET['date_to']??''));
 $zoneId   = max(0,(int)($_GET['zone_id']??0));
+$noZone   = ($_GET['zone_id']??'')==='none' && $zoneJoinSql!=='';
+$noPledge = ($_GET['pledge']??'')==='none' && $hasExtraCols;
 $service  = trim((string)($_GET['service']??''));
 $page    = max(1,(int)($_GET['page']??1));
 $pp      = [10,25,50,100];
@@ -103,8 +105,22 @@ if($service!=='' && $hasExtraCols){$baseWhere.=' AND m.service_attended=?';$base
 
 /* The full filter includes the selected zone. The base filter is reused to
    calculate each zone's count without limiting every card to one zone. */
-$where=$baseWhere; $params=$baseParams; $types=$baseTypes;
-if($zoneId>0 && $hasZoneCol){$where.=' AND m.church_zone_id=?';$params[]=$zoneId;$types.='i';}
+$zoneWhere=''; $params=$baseParams; $types=$baseTypes;
+if($zoneId>0 && $hasZoneCol){$zoneWhere=' AND m.church_zone_id=?';$params[]=$zoneId;$types.='i';}
+elseif($noZone) $zoneWhere=' AND z.id IS NULL';
+
+/* Members still waiting for a pledge number or a zone, within the other filters. */
+$countMembers=function(string $where,string $types,array $params) use($conn,$zoneJoinSql): int {
+    $st=$conn->prepare("SELECT COUNT(*) FROM members m LEFT JOIN departments d ON d.id=m.dept_id $zoneJoinSql $where");
+    bindParams($st,$types,$params); $st->execute();
+    $n=(int)$st->get_result()->fetch_row()[0]; $st->close();
+    return $n;
+};
+$noPledgeSql=" AND TRIM(COALESCE(m.pledge_no,''))=''";
+$noPledgeCount=$hasExtraCols ? $countMembers($baseWhere.$zoneWhere.$noPledgeSql,$types,$params) : 0;
+if($noPledge) $baseWhere.=$noPledgeSql;
+$noZoneCount=$zoneJoinSql!=='' ? $countMembers($baseWhere.' AND z.id IS NULL',$baseTypes,$baseParams) : 0;
+$where=$baseWhere.$zoneWhere;
 
 $countStmt=$conn->prepare("SELECT COUNT(*) AS total FROM members m LEFT JOIN departments d ON d.id=m.dept_id $zoneJoinSql $where");
 bindParams($countStmt,$types,$params); $countStmt->execute();
@@ -184,7 +200,7 @@ $endRow=min($offset+$perPage,$totalRows);
 /* -- JSON blobs for JS -- */
 $deptJson = json_encode(array_map(fn($d)=>['id'=>(int)$d['id'],'name'=>$d['name']],$departments));
 $zoneJson = json_encode(array_map(fn($z)=>['id'=>(int)$z['id'],'name'=>$z['zone_name']],$zones));
-$exportQuery = http_build_query(array_filter(['search'=>$search,'status'=>$status,'date_from'=>$dateFrom,'date_to'=>$dateTo,'zone_id'=>$zoneId>0?$zoneId:'','service'=>$service],fn($v)=>$v!==''));
+$exportQuery = http_build_query(array_filter(['search'=>$search,'status'=>$status,'date_from'=>$dateFrom,'date_to'=>$dateTo,'zone_id'=>$noZone?'none':($zoneId>0?$zoneId:''),'pledge'=>$noPledge?'none':'','service'=>$service],fn($v)=>$v!==''));
 ?>
 
 <div class="main-content">
@@ -196,7 +212,7 @@ $exportQuery = http_build_query(array_filter(['search'=>$search,'status'=>$statu
     <div class="module-page-header">
         <div class="module-title">
             <h2><i class="fas fa-users"></i> Church Members</h2>
-            <p>Manage registered church members<?= $zoneId>0 ? ' in the selected zone' : ' across all zones' ?>.</p>
+            <p>Manage registered church members<?= $noZone ? ' who have no zone yet' : ($zoneId>0 ? ' in the selected zone' : ' across all zones') ?>.</p>
         </div>
         <div class="module-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <!-- Export buttons -->
@@ -238,7 +254,21 @@ $exportQuery = http_build_query(array_filter(['search'=>$search,'status'=>$statu
     .member-stat-card strong{display:block;font-size:25px;line-height:1.1;color:#172033}.member-stat-card span{font-size:13px;color:#6b7280}
     .zone-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:0 0 16px}
     .zone-stat{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;background:#fff;border:1px solid var(--border,#e5e7eb);border-radius:12px;text-decoration:none;color:inherit}
-    .zone-stat.active,.zone-stat:hover{border-color:#2e3192;background:rgba(46,49,146,.04)}
+    .zone-stat.active,.zone-stat:hover{border-color:#2e3192;background:#f4f4fb}
+    .zone-stat.todo{border-style:dashed;border-color:#b9860f}.zone-stat.todo.active{background:#fff7e0;border-style:solid}
+    .member-check{width:20px;height:20px;accent-color:var(--primary);cursor:pointer;vertical-align:middle}
+    .assign-bar{position:sticky;bottom:14px;z-index:60;display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;margin:14px 96px 14px 0;padding:12px 18px;border-radius:14px;background:var(--primary-dk);color:#fff;box-shadow:var(--shadow-lg)}
+    .assign-bar[hidden]{display:none}
+    .assign-bar button{min-height:42px;padding:8px 18px;border:1px solid rgba(255,255,255,.5);border-radius:999px;background:transparent;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+    .assign-bar .main{border-color:var(--accent-lt);background:var(--accent-lt);color:#2b2000}
+    .assign-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:16px 20px;border-bottom:1px solid var(--border);background:#faf9fd}
+    .assign-tools label{display:block;margin-bottom:5px;font-weight:600}.assign-tools small{display:block;margin-top:5px;color:var(--text-muted)}
+    .assign-tools div div{display:flex;gap:8px}.assign-tools .form-control{flex:1;min-width:0}
+    .assign-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);gap:4px 12px;align-items:center;padding:10px 20px;border-bottom:1px solid var(--border)}
+    .assign-row strong,.assign-row small{display:block;overflow-wrap:anywhere}.assign-row small{color:var(--text-muted)}
+    .assign-row p{grid-column:1/-1;margin:0;color:#b42318;font-weight:600}
+    .assign-row.bad .form-control{border-color:#b42318}
+    @media(max-width:700px){.assign-tools{grid-template-columns:1fr}.assign-row{grid-template-columns:repeat(2,minmax(0,1fr))}.assign-row>div{grid-column:1/-1}.assign-bar{padding:10px 14px}.assign-bar strong{flex:1 1 100%}.assign-bar .main span{display:none}}
     .zone-stat b{font-size:18px;color:#2e3192}.zone-stat small{display:block;color:#6b7280;margin-top:2px}
     @media(max-width:1100px){.member-stats-grid{grid-template-columns:repeat(2,1fr)}}
     /* Add Members modal: bulk rows */
@@ -277,16 +307,26 @@ $exportQuery = http_build_query(array_filter(['search'=>$search,'status'=>$statu
         <div class="member-stat-card"><div class="member-stat-icon"><i class="fas fa-calendar-week"></i></div><div><strong><?= number_format($summary['week']) ?></strong><span>Joined This Week</span></div></div>
     </div>
 
-    <?php if($zoneStats): ?>
+    <?php if($zoneStats||$noZoneCount||$noPledgeCount): ?>
     <div class="zone-stats">
-        <a class="zone-stat <?= $zoneId===0?'active':'' ?>" href="<?= h(pageUrl(1,['zone_id'=>null])) ?>">
-            <div><strong>All Zones</strong><small>Show every zone</small></div><b><?= number_format(array_sum(array_map(fn($z)=>(int)$z['total'],$zoneStats))) ?></b>
+        <a class="zone-stat <?= $zoneId===0&&!$noZone?'active':'' ?>" href="<?= h(pageUrl(1,['zone_id'=>null])) ?>">
+            <div><strong>All Zones</strong><small>Show every zone</small></div><b><?= number_format(array_sum(array_map(fn($z)=>(int)$z['total'],$zoneStats))+$noZoneCount) ?></b>
         </a>
         <?php foreach($zoneStats as $zs): ?>
         <a class="zone-stat <?= $zoneId===(int)$zs['id']?'active':'' ?>" href="<?= h(pageUrl(1,['zone_id'=>(int)$zs['id']])) ?>">
             <div><strong><?= h($zs['zone_name']) ?></strong><small>Church Zone</small></div><b><?= number_format((int)$zs['total']) ?></b>
         </a>
         <?php endforeach; ?>
+        <?php if($noZoneCount||$noZone): ?>
+        <a class="zone-stat todo <?= $noZone?'active':'' ?>" href="<?= h(pageUrl(1,['zone_id'=>$noZone?null:'none'])) ?>">
+            <div><strong>No zone</strong><small>Waiting for a zone</small></div><b><?= number_format($noZoneCount) ?></b>
+        </a>
+        <?php endif; ?>
+        <?php if($noPledgeCount||$noPledge): ?>
+        <a class="zone-stat todo <?= $noPledge?'active':'' ?>" href="<?= h(pageUrl(1,['pledge'=>$noPledge?null:'none'])) ?>">
+            <div><strong>No pledge number</strong><small>Waiting for a number</small></div><b><?= number_format($noPledgeCount) ?></b>
+        </a>
+        <?php endif; ?>
     </div>
     <?php endif; ?>
 
@@ -306,10 +346,15 @@ $exportQuery = http_build_query(array_filter(['search'=>$search,'status'=>$statu
             <?php if($zones): ?>
             <select name="zone_id" class="form-control">
                 <option value="">All Zones</option>
+                <option value="none" <?= $noZone?'selected':'' ?>>No zone</option>
                 <?php foreach($zones as $z): ?><option value="<?= (int)$z['id'] ?>" <?= $zoneId===(int)$z['id']?'selected':'' ?>><?= h($z['zone_name']) ?></option><?php endforeach; ?>
             </select>
             <?php endif; ?>
             <?php if($hasExtraCols): ?>
+            <select name="pledge" class="form-control" aria-label="Pledge numbers">
+                <option value="">All Pledge Numbers</option>
+                <option value="none" <?= $noPledge?'selected':'' ?>>No pledge number</option>
+            </select>
             <select name="service" class="form-control">
                 <option value="">All Services</option>
                 <?php foreach($serviceOptions as $so): ?><option value="<?= h($so) ?>" <?= $service===$so?'selected':'' ?>><?= h($so) ?></option><?php endforeach; ?>
@@ -350,6 +395,7 @@ $exportQuery = http_build_query(array_filter(['search'=>$search,'status'=>$statu
             <table class="table module-table">
                 <thead>
                     <tr>
+                        <th><input type="checkbox" class="member-check" id="checkAllMembers" aria-label="Select every member on this page"></th>
                         <th>#</th>
                         <th>Member</th>
                         <th>Member No</th>
@@ -368,6 +414,8 @@ $exportQuery = http_build_query(array_filter(['search'=>$search,'status'=>$statu
                 <tbody>
                 <?php if($members&&$members->num_rows): $i=$offset+1; while($m=$members->fetch_assoc()): $id=(int)$m['id']; $full=trim((string)($m['full_name']??'')); ?>
                     <tr id="memberRow<?= $id ?>">
+                        <td><input type="checkbox" class="member-check js-check-member" autocomplete="off" value="<?= $id ?>" aria-label="Select <?= h($full?:'member') ?>"
+                                   data-name="<?= h($full?:'Unknown Member') ?>" data-no="<?= h($m['member_no']??'') ?>" data-zone="<?= (int)($m['church_zone_id']??0) ?>" data-pledge="<?= h($m['pledge_no']??'') ?>"></td>
                         <td class="text-muted"><?= number_format($i++) ?></td>
                         <td>
                             <div class="record-info">
@@ -384,7 +432,7 @@ $exportQuery = http_build_query(array_filter(['search'=>$search,'status'=>$statu
                         <td><?= h(($m['pledge_no']??'')?:'-') ?></td>
                         <td><?= h($m['gender']??'-') ?></td>
                         <td><?= h($m['dept_name']??'-') ?></td>
-                        <td><?= h($m['zone_name']??'-') ?></td>
+                        <td><?= h(($m['zone_name']??'')?:'-') ?></td>
                         <td><?= h(($m['service_attended']??'')?:'-') ?></td>
                         <td><?= h($m['phone']??'-') ?></td>
                         <td><?= h($m['occupation']??'-') ?></td>
@@ -414,7 +462,7 @@ $exportQuery = http_build_query(array_filter(['search'=>$search,'status'=>$statu
                     </tr>
                 <?php endwhile; else: ?>
                     <tr>
-                        <td colspan="13">
+                        <td colspan="14">
                             <div class="empty-state">
                                 <div class="icon"><i class="fas fa-users"></i></div>
                                 <p>No members found.</p>
@@ -441,6 +489,41 @@ $exportQuery = http_build_query(array_filter(['search'=>$search,'status'=>$statu
         </div>
         <?php endif; ?>
     </div><!-- /.module-card -->
+
+    <div class="assign-bar" id="assignBar" hidden>
+        <strong id="assignCount" aria-live="polite"></strong>
+        <button type="button" class="main" id="openAssign"><i class="fas fa-user-tag" aria-hidden="true"></i> Assign<span> zone / pledge numbers</span></button>
+        <button type="button" id="clearChecked">Clear</button>
+    </div>
+
+    <!-- MODAL: assign zones and pledge numbers to the selected members -->
+    <div class="member-modal-overlay" id="memberAssignModal" aria-hidden="true">
+        <div class="modal modal-lg" role="dialog" aria-labelledby="assignTitle">
+            <div class="modal-header">
+                <h4 id="assignTitle"><i class="fas fa-user-tag"></i> Assign zone and pledge numbers</h4>
+                <button type="button" class="close-btn js-close-member-modal" aria-label="Close">&times;</button>
+            </div>
+            <form id="memberAssignForm" autocomplete="off">
+                <div class="modal-body" style="padding:0">
+                    <div class="assign-tools">
+                        <div><label for="assignZoneAll">Zone for everyone below</label>
+                            <div><select id="assignZoneAll" class="form-control"><option value="">Choose a zone</option>
+                                <?php foreach($zones as $z): ?><option value="<?= (int)$z['id'] ?>"><?= h($z['zone_name']) ?></option><?php endforeach; ?></select></div>
+                            <small>You can still change it for one member.</small></div>
+                        <div><label for="assignStart">First pledge number</label>
+                            <div><input type="text" id="assignStart" class="form-control" maxlength="30" placeholder="Next free number"><button type="button" class="btn btn-outline" id="assignFill">Fill numbers</button></div>
+                            <small>Numbers the members who have none, skipping numbers in use.</small></div>
+                    </div>
+                    <div id="assignRows"></div>
+                </div>
+                <div class="modal-footer" style="flex-wrap:wrap">
+                    <div id="assignAlert" class="ajax-alert" role="status" style="flex:1 1 100%"></div>
+                    <button type="button" class="btn btn-outline js-close-member-modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="assignSave"><i class="fas fa-save"></i> Save</button>
+                </div>
+            </form>
+        </div>
+    </div>
 
 
     <datalist id="memberServiceOptions">
@@ -1314,6 +1397,95 @@ window.MEMBER_MODULE = {
             b.innerHTML = `<div class="alert alert-danger">${esc(err.message)}</div>`;
         }
     }
+
+    /* --------------------------------------------------------
+       ASSIGN ZONES / PLEDGE NUMBERS TO SELECTED MEMBERS
+    -------------------------------------------------------- */
+    const assignModal = document.getElementById('memberAssignModal');
+    const assignRows  = document.getElementById('assignRows');
+    const checkAll    = document.getElementById('checkAllMembers');
+    const checks      = Array.from(document.querySelectorAll('.js-check-member'));
+    const chosen      = () => checks.filter(c => c.checked);
+    function assignAlert(msg='', type='error') {
+        const el = document.getElementById('assignAlert');
+        el.className = 'ajax-alert' + (msg ? ' ' + type : '');
+        el.textContent = msg;
+    }
+    function showChosen() {
+        const n = chosen().length;
+        document.getElementById('assignBar').hidden = n === 0;
+        document.getElementById('assignCount').textContent = n === 1 ? '1 member selected' : n + ' members selected';
+        checkAll.checked = n > 0 && n === checks.length;
+        checkAll.indeterminate = n > 0 && n < checks.length;
+    }
+    checks.forEach(c => c.addEventListener('change', showChosen));
+    checkAll?.addEventListener('change', () => { checks.forEach(c => { c.checked = checkAll.checked; }); showChosen(); });
+    document.getElementById('clearChecked').addEventListener('click', () => { checks.forEach(c => { c.checked = false; }); showChosen(); });
+
+    document.getElementById('openAssign').addEventListener('click', () => {
+        assignAlert();
+        document.getElementById('assignZoneAll').value = '';
+        document.getElementById('assignStart').value = '';
+        assignRows.innerHTML = chosen().map(c => `
+            <div class="assign-row" data-id="${c.value}">
+                <div><strong>${esc(c.dataset.name)}</strong><small>${esc(c.dataset.no)}</small></div>
+                <select class="form-control" aria-label="Zone for ${esc(c.dataset.name)}"><option value="">No zone</option>${
+                    cfg.zones.map(z => `<option value="${z.id}" ${String(z.id)===c.dataset.zone?'selected':''}>${esc(z.name)}</option>`).join('')}</select>
+                <input type="text" class="form-control" maxlength="30" placeholder="Pledge number" aria-label="Pledge number for ${esc(c.dataset.name)}" value="${esc(c.dataset.pledge)}">
+            </div>`).join('');
+        assignRows.querySelectorAll('select, input').forEach(f => { f.dataset.was = f.value; });
+        openM(assignModal);
+    });
+    document.getElementById('assignZoneAll').addEventListener('change', e => {
+        if (e.target.value) assignRows.querySelectorAll('select').forEach(s => { s.value = e.target.value; });
+    });
+    document.getElementById('assignFill').addEventListener('click', async e => {
+        const inputs = Array.from(assignRows.querySelectorAll('input'));
+        const empty  = inputs.filter(i => !i.value.trim());
+        if (!empty.length) return assignAlert('Everyone in this list already has a pledge number.');
+        e.target.disabled = true;
+        try {
+            const res = await post('next_pledge_numbers', {start: document.getElementById('assignStart').value.trim(), count: inputs.length + empty.length});
+            if (!res.success) throw new Error(res.message);
+            const typed = new Set(inputs.map(i => i.value.trim().toLowerCase()));
+            const free  = res.numbers.filter(n => !typed.has(n.toLowerCase()));
+            empty.forEach((input, i) => { input.value = free[i]; });
+            assignAlert(empty.length === 1 ? `Filled ${free[0]}. Check it, then save.` : `Filled ${free[0]} to ${free[empty.length-1]}. Check them, then save.`, 'success');
+        } catch(err) { assignAlert(err.message); }
+        finally { e.target.disabled = false; }
+    });
+    document.getElementById('memberAssignForm').addEventListener('submit', async e => {
+        e.preventDefault();
+        assignAlert();
+        const rows = [];
+        let blank = false;
+        assignRows.querySelectorAll('.assign-row').forEach(el => {
+            el.classList.remove('bad'); el.querySelector('p')?.remove();
+            const zone = el.querySelector('select'), no = el.querySelector('input'), row = {id: Number(el.dataset.id)};
+            const problem = msg => { blank = true; el.classList.add('bad'); el.insertAdjacentHTML('beforeend', `<p>${msg}</p>`); };
+            if (zone.value !== zone.dataset.was) { if (zone.value) row.zone_id = Number(zone.value); else problem('To remove a zone, edit this member on their own.'); }
+            if (no.value.trim() !== no.dataset.was.trim()) { if (no.value.trim()) row.pledge_no = no.value.trim(); else problem('To remove a pledge number, edit this member on their own.'); }
+            if ('zone_id' in row || 'pledge_no' in row) rows.push(row);
+        });
+        if (blank) return assignAlert('Nothing was saved. Fix the members marked in red, then save again.');
+        if (!rows.length) return assignAlert('Choose a zone or type a pledge number for at least one member.');
+        const btn = document.getElementById('assignSave');
+        btn.disabled = true;
+        try {
+            const res = await post('bulk_assign', {rows: JSON.stringify(rows)});
+            if (!res.success) {
+                Object.entries(res.errors || {}).forEach(([id, msg]) => {
+                    const el = assignRows.querySelector(`[data-id="${id}"]`);
+                    if (el) { el.classList.add('bad'); el.insertAdjacentHTML('beforeend', `<p>${esc(msg)}</p>`); }
+                });
+                assignRows.querySelector('.bad')?.scrollIntoView({block:'nearest'});
+                throw new Error(res.message || 'Could not save.');
+            }
+            closeM(assignModal);
+            alertMsg(res.message);
+            setTimeout(() => location.reload(), 900);
+        } catch(err) { assignAlert(err.message); btn.disabled = false; }
+    });
 
     /* --------------------------------------------------------
        DELETE

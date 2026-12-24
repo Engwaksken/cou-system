@@ -140,11 +140,11 @@
           <p class="text-muted small">${esc(c.description || 'No description')}</p>
           <div class="campaign-money-row">
             <span>Target: <b>${money(c.target_amount)}</b></span>
-            <span>Raised: <b>${money(c.raised)}</b></span>
+            <span class="church-total">Raised: <b>${money(c.raised)}</b></span>
           </div>
           ${progressBar(pct)}
           <div class="mini-stat-row">
-            <div><b>${Number(c.donations||0)}</b><small>Donations</small></div>
+            <div class="church-total"><b>${Number(c.donations||0)}</b><small>Donations</small></div>
             <div><b>${esc(c.start_date || '—')}</b><small>Start</small></div>
             <div><b>${esc(c.end_date || 'Ongoing')}</b><small>End</small></div>
           </div>
@@ -233,7 +233,7 @@
       <div class="detail-card"><b>Venue</b><span>${esc(c.venue || '—')}</span></div>
       <div class="detail-card"><b>Date</b><span>${esc(c.start_date || '—')} - ${esc(c.end_date || 'Ongoing')}</span></div>
       <div class="detail-card"><b>Target</b><span>${money(c.target_amount)}</span></div>
-      <div class="detail-card"><b>Raised</b><span>${money(c.raised)}</span></div>
+      <div class="detail-card church-total"><b>Raised</b><span>${money(c.raised)}</span></div>
       <div class="detail-card full"><b>Description</b><span>${esc(c.description || '—')}</span>${progressBar(pct)}</div>
     </div>`;
     openModal('#frViewModal');
@@ -366,7 +366,7 @@
     if(action === 'view')            viewCampaign(id);
     if(action === 'edit')            editCampaign(id);
     if(action === 'collect')         openCollection(Number(id));
-    if(action === 'delete_campaign') confirmDelete('delete_campaign', id, 'Delete this campaign and all its collections?');
+    if(action === 'delete_campaign') confirmDelete('delete_campaign', id, 'Delete this campaign? One that already has collections is cancelled instead, and its records are kept.');
     if(action === 'edit_collection') openCollection(currentCampaign ? currentCampaign.id : 0, id);
     if(action === 'delete_collection') confirmDelete('delete_collection', id, 'Delete this collection record?');
     if(action === 'resend_confirmation'){

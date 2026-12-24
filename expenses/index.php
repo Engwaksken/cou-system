@@ -35,6 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string)($_POST['action'] ?? '');
     $id = (int)($_POST['id'] ?? 0);
     if ($action === 'delete' && $id > 0) {
+        finance_log_removed($conn, 'expenses', $id);
         $stmt = $conn->prepare('DELETE FROM expenses WHERE id=?');
         $stmt->bind_param('i', $id);
         $ok = $stmt->execute();
@@ -51,6 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !in_array($category, $categories, true) || !in_array($method, $paymentMethods, true) || $description === '' || $amount === false || $amount <= 0 || ($action === 'update' && $id < 1)) {
             setFlash('Check the expense details and try again.', 'danger');
         } else {
+            $before = $action === 'update' ? finance_row($conn, 'expenses', $id) : null;
             if ($action === 'create') {
                 $uid = (int)($_SESSION['user_id'] ?? 0);
                 $stmt = $conn->prepare('INSERT INTO expenses (expense_date,category,description,amount,paid_to,payment_method,reference_no,notes,created_by) VALUES (?,?,?,?,?,?,?,?,?)');
@@ -60,6 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt->bind_param('sssdssssi', $date, $category, $description, $amount, $paidTo, $method, $reference, $notes, $id);
             }
             $ok = $stmt->execute();
+            if ($ok) finance_log_saved($conn, 'expenses', $action === 'create' ? (int)$stmt->insert_id : $id, $before);
             setFlash($ok ? ($action === 'create' ? 'Expense recorded.' : 'Expense updated.') : 'Unable to save this expense.', $ok ? 'success' : 'danger');
         }
     }

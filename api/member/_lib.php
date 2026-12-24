@@ -267,10 +267,10 @@ function mapi_zone_source(mysqli $conn): ?array
 }
 
 /** Same password rules as the web member portal (member/profile.php). */
-function mapi_password_errors(string $current, string $new, string $confirm, string $currentHash): array
+function mapi_password_errors(bool $currentOk, string $new, string $confirm, string $currentHash): array
 {
     $errors = [];
-    if ($currentHash === '' || !password_verify($current, $currentHash)) $errors[] = 'Your current password is incorrect.';
+    if (!$currentOk) $errors[] = 'Your current password is incorrect.';
     return array_merge($errors, mapi_new_password_errors($new, $confirm, $currentHash));
 }
 
@@ -335,4 +335,10 @@ Your $site password reset code is $code. It expires in $minutes minutes. Do not 
         $sent = sendSystemEmail($conn, $contacts['email'], $contacts['name'], "$site password reset code", $html, $text) || $sent;
     }
     return $sent;
+}
+
+/** Stops with 403 when this login has no member record. */
+function mapi_require_member(array $auth, string $message = 'This part of the app is for church members.'): void
+{
+    if ($auth['member_id'] <= 0) mapi_fail(403, $message);
 }

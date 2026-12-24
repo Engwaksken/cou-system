@@ -46,7 +46,7 @@ $activeMembers   = $hasFU ? fu_scalar($conn, "SELECT COUNT(*) FROM fathers_union
 $inactiveMembers = $hasFU ? fu_scalar($conn, "SELECT COUNT(*) FROM fathers_union WHERE COALESCE(status,'Active')<>'Active'") : 0;
 
 $totalSubs = 0.0;
-if ($hasFU && fu_col_exists($conn, 'fathers_union', 'subscription')) {
+if (can_view_financials() && $hasFU && fu_col_exists($conn, 'fathers_union', 'subscription')) {
     try {
         $res = $conn->query("SELECT COALESCE(SUM(subscription),0) FROM fathers_union");
         if ($res) { $totalSubs = (float)($res->fetch_row()[0] ?? 0); $res->close(); }
@@ -165,7 +165,7 @@ $positions = ['Member','Chairman','Vice Chairman','Secretary','Treasurer','Chapl
             </div>
         </div>
 
-        <div class="stat-card">
+        <div class="stat-card church-total">
             <div class="stat-icon" style="background:rgba(212,160,23,.15);color:var(--accent)">
                 <i class="fas fa-money-bill-wave"></i>
             </div>

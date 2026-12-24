@@ -111,6 +111,9 @@ try {
         $to = trim((string)tg_input('to', date('Y-m-d')));
         if ($from === '') $from = date('Y-m-01');
         if ($to === '') $to = date('Y-m-d');
+        // Not a top leader: only the latest Sunday, and no totals over time.
+        $sunday = finance_scope_date();
+        if ($sunday !== null) $from = $to = $sunday;
 
         $sql = "SELECT t.*, m.full_name AS member_name, m.member_no
                 FROM thanksgiving t
@@ -133,6 +136,10 @@ try {
         $stmt->execute();
         $period = $stmt->get_result()->fetch_assoc();
         $stmt->close();
+
+        if ($sunday !== null) {
+            tg_json(true, '', ['items' => $items, 'stats' => ['period_total' => (float)($period['total'] ?? 0), 'period_records' => (int)($period['records'] ?? 0)]]);
+        }
 
         $year = $conn->query("SELECT COALESCE(SUM(amount),0) total, COUNT(*) records FROM thanksgiving WHERE YEAR(thanksgiving_date)=YEAR(CURDATE())")->fetch_assoc();
         $month = $conn->query("SELECT COALESCE(SUM(amount),0) total, COUNT(*) records FROM thanksgiving WHERE YEAR(thanksgiving_date)=YEAR(CURDATE()) AND MONTH(thanksgiving_date)=MONTH(CURDATE())")->fetch_assoc();
@@ -185,10 +192,12 @@ try {
 
         if ($action === 'update') {
             if ($id <= 0) tg_json(false, 'Invalid thanksgiving record ID.');
+            $before = finance_row($conn, 'thanksgiving', $id);
             $stmt = $conn->prepare("UPDATE thanksgiving SET member_id=?, giver_name=?, reason=?, amount=?, thanksgiving_date=?, payment_method=?, item_description=?, notes=? WHERE id=?");
             $stmt->bind_param('issdssssi', $memberSql, $giver, $reason, $amount, $date, $method, $itemDesc, $notes, $id);
             $stmt->execute();
             $stmt->close();
+            finance_log_saved($conn, 'thanksgiving', $id, $before);
             tg_json(true, 'Thanksgiving record updated successfully.');
         }
 
@@ -198,12 +207,14 @@ try {
         $stmt->execute();
         $newId = $stmt->insert_id;
         $stmt->close();
+        finance_log_saved($conn, 'thanksgiving', (int)$newId);
         tg_json(true, 'Thanksgiving recorded successfully. Receipt: ' . $receipt, ['id' => $newId, 'receipt_no' => $receipt]);
     }
 
     if ($action === 'delete') {
         $id = (int)tg_input('id', 0);
         if ($id <= 0) tg_json(false, 'Invalid thanksgiving record ID.');
+        finance_log_removed($conn, 'thanksgiving', $id);
         $stmt = $conn->prepare("DELETE FROM thanksgiving WHERE id=?");
         $stmt->bind_param('i', $id);
         $stmt->execute();

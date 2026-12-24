@@ -67,7 +67,7 @@ $csrfToken = login_csrf_token();
     </div>
 
     <h1 class="auth-title">Forgot your password?</h1>
-    <p class="auth-intro">Enter your username or email address and we will email you a link to set a new password.</p>
+    <p class="auth-intro">Enter your member number, pledge number, username or email address and we will email you a link to set a new password.</p>
 
     <?php if ($error !== ''): ?>
       <div class="alert alert-danger" style="margin-bottom:18px;text-align:left;">
@@ -90,7 +90,7 @@ $csrfToken = login_csrf_token();
             id="resetIdentity"
             name="identity"
             class="form-control"
-            placeholder="Enter username or email"
+            placeholder="Member no, pledge no, username or email"
             value="<?= h((string)($_POST['identity'] ?? '')) ?>"
             maxlength="190"
             required

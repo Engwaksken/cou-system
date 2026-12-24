@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/error-page.php';
+require_once __DIR__ . '/finance-log.php';
 function access_table_exists(mysqli $conn,string $table):bool{
     $safe=$conn->real_escape_string($table);
     $r=$conn->query("SHOW TABLES LIKE '{$safe}'");
@@ -35,10 +37,7 @@ function current_user_can(string $permission):bool{
 }
 function require_permission(string $permission):void{
     if(current_user_can($permission))return;
-    http_response_code(403);$ajax=strtolower($_SERVER['HTTP_X_REQUESTED_WITH']??'')==='xmlhttprequest'||str_contains(strtolower($_SERVER['CONTENT_TYPE']??''),'application/json');
-    if($ajax){header('Content-Type: application/json; charset=utf-8');echo json_encode(['success'=>false,'message'=>'Access denied.']);}
-    else{echo '<!doctype html><html><head><meta charset="utf-8"><title>Access denied</title></head><body style="font-family:Arial;padding:40px"><h2>Access denied</h2><p>You do not have permission to access this page.</p><p><a href="'.htmlspecialchars(BASE_URL.'dashboard.php').'">Return to dashboard</a></p></body></html>';}
-    exit;
+    app_error_page(403);
 }
 /** For addresses that only answer page scripts: stops with a JSON message unless the signed-in user has the permission. */
 function require_permission_json(string $permission):void{
@@ -51,8 +50,7 @@ function require_permission_json(string $permission):void{
     header('Content-Type: application/json; charset=utf-8');
     exit(json_encode(['success'=>false,'message'=>$message]));
 }
-
-/** Staff folders and the permission each one needs. */
+/** Staff folders and the permission that opens every page, export and save address inside them. */
 const STAFF_AREAS = [
     'members' => 'members.view',
     'baptism' => 'baptism.view',
@@ -83,7 +81,7 @@ const STAFF_AREAS = [
 
 /**
  * The file that is really running, from the site's folder: "settings/index.php". The address typed in the browser
- * is not used for access: text added after the file name ("settings/index.php/member/tips") would mislead it.
+ * is not used for access: text added after the file name ("settings/index.php/member/prayers") would mislead it.
  */
 function app_script():string{
     $root=rtrim(strtolower(str_replace('\\','/',(string)realpath(dirname(__DIR__)))),'/').'/';
@@ -91,13 +89,12 @@ function app_script():string{
     return str_starts_with($file,$root)?substr($file,strlen($root)):basename($file);
 }
 
-/** Members open only their own pages; staff need the folder's permission. Called by requireLogin(), so it also covers addresses that load no page header. */
+/** Members open only their own pages; staff need the folder's permission. Covers addresses that load no page header. */
 function enforce_area_access():void{
     $script=app_script();
     $area=str_contains($script,'/')?strtok($script,'/'):'';
     if(is_member_user()){
-        // No member account has this permission, so the answer is always "Access denied".
-        if(!in_array($area,['','member','appointments','procurement'],true)&&$script!=='events/certificate.php')require_permission('staff.area');
+        if(!in_array($area,['','member','appointments','procurement'],true)&&$script!=='events/certificate.php')app_error_page(403);
         return;
     }
     if(isset(STAFF_AREAS[$area]))require_permission(STAFF_AREAS[$area]);
@@ -111,13 +108,14 @@ function enforce_member_read_only():void{
     // Procurement applies its own role/department authorization in its endpoint.
     // Assigned procurement members and department leaders need to submit and decide requests.
     if($path==='/procurement/process.php')return;
-    if(in_array($path,['/change-password.php','/member/profile.php','/member/notebook.php','/member/appointments.php'],true))return;
+    $allowed=['/change-password.php','/member/profile.php','/member/notebook.php','/member/appointments.php','/member/daily-word.php','/member/amen.php','/member/notifications.php','/member/prayer-reminder.php','/member/testimonies.php','/member/prayer-requests.php'];
+    if(in_array($path,$allowed,true))return;
     http_response_code(403);header('Content-Type: application/json; charset=utf-8');echo json_encode(['success'=>false,'message'=>'Member accounts have view-only access.']);exit;
 }
 function permission_for_request():string{
     $path='/'.app_script();
     if(str_starts_with($path,'/member/')){
-        $map=['tips'=>'member.tips.view','hymns'=>'member.worship.view','order-of-service'=>'member.worship.view','children'=>'member.children.view','church'=>'member.church.view','giving'=>'member.giving.view','projects'=>'member.projects.view','programs'=>'member.programs.view','services'=>'member.services.view','announcements'=>'member.announcements.view','annual-theme'=>'member.theme.view','harvests'=>'member.harvests.view','notebook'=>'member.profile.view','appointments'=>'member.appointments.view','contact'=>'member.profile.view','attendance'=>'member.attendance.view','event-certificates'=>'events.view','events'=>'events.view','profile'=>'member.profile.view','payment-gateways'=>'member.payment_gateways.view','payment'=>'member.payments.view'];
+        $map=['grow'=>'member.worship.view','testimonies'=>'member.worship.view','prayer-requests'=>'member.worship.view','daily-word'=>'member.worship.view','service-summary'=>'member.services.view','prayers'=>'member.worship.view','tips'=>'member.tips.view','hymns'=>'member.worship.view','order-of-service'=>'member.worship.view','children'=>'member.children.view','church'=>'member.church.view','giving'=>'member.giving.view','projects'=>'member.projects.view','programs'=>'member.programs.view','services'=>'member.services.view','announcements'=>'member.announcements.view','updates'=>'member.announcements.view','annual-theme'=>'member.theme.view','harvests'=>'member.harvests.view','notebook'=>'member.profile.view','appointments'=>'member.appointments.view','contact'=>'member.profile.view','attendance'=>'member.attendance.view','event-certificates'=>'events.view','events'=>'events.view','profile'=>'member.profile.view','payment-gateways'=>'member.payment_gateways.view','payment'=>'member.payments.view'];
         foreach($map as $n=>$p)if(str_contains($path,$n))return $p;
     }
     return STAFF_AREAS[strtok(ltrim($path,'/'),'/')]??'dashboard.view';
@@ -127,4 +125,130 @@ function member_union_status(mysqli $conn,string $table,int $memberId):bool{
     if($memberId<=0||!access_table_exists($conn,$table))return false;
     $safe=preg_replace('/[^a-z0-9_]/i','',$table);$st=$conn->prepare("SELECT 1 FROM `$safe` WHERE member_id=? AND COALESCE(status,'Active')='Active' LIMIT 1");
     if(!$st)return false;$st->bind_param('i',$memberId);$st->execute();$ok=(bool)$st->get_result()->fetch_row();$st->close();return $ok;
+}
+
+/*
+ * ---------------------------------------------------------------- who may see church money
+ *
+ * Top leaders (finance.view_all on Users > Permissions; administrators always) see every record and total.
+ * Everyone else who records collections, such as wardens, sees only the entries dated on the latest Sunday.
+ * Members see no church finances, only their own pledges and their project and event contributions.
+ */
+
+/** Collection modules: folder => [table, date column]. */
+const FINANCE_COLLECTIONS = [
+    'offertory'      => ['offertory', 'service_date'],
+    'tithe'          => ['tithe', 'tithe_date'],
+    'thanksgiving'   => ['thanksgiving', 'thanksgiving_date'],
+    'good_samaritan' => ['good_samaritan', 'given_on'],
+    'contributions'  => ['contributions', 'contributed_on'],
+];
+
+/** Report pages open to staff who are not top leaders; every other page in reports/ is for top leaders. */
+const NON_FINANCIAL_REPORTS = ['index.php', 'members_report.php', 'youth_report.php', 'attendance_report.php', 'warden_weekly.php'];
+
+function can_view_financials(): bool
+{
+    global $conn;
+    if (empty($_SESSION['user_id']) || is_member_user()) return false;
+    $role = strtolower((string)($_SESSION['role'] ?? ''));
+    if ($role === 'admin') return true;
+    static $ready = null;
+    if ($ready === null) {
+        $ready = false;
+        if (isset($conn) && $conn instanceof mysqli && access_table_exists($conn, 'permissions')) {
+            $found = $conn->query("SELECT 1 FROM permissions WHERE permission_key='finance.view_all' LIMIT 1");
+            $ready = $found && $found->num_rows > 0;
+        }
+    }
+    // Until database/word_and_finance_access.sql is run, only the treasurer (and administrators) count.
+    return $ready ? current_user_can('finance.view_all') : $role === 'treasurer';
+}
+
+/** The time at the church. The server's own clock may be on another timezone, which would change the day at the wrong hour. */
+function church_now(): DateTimeImmutable
+{
+    return new DateTimeImmutable('now', new DateTimeZone('Africa/Kampala'));
+}
+
+/** The latest Sunday: today on a Sunday, otherwise the one before. */
+function finance_sunday(): string
+{
+    $now = church_now();
+    return $now->modify('-' . $now->format('w') . ' days')->format('Y-m-d');
+}
+
+/** The only date this user may see collections for, or null when they may see everything. */
+function finance_scope_date(): ?string
+{
+    return can_view_financials() ? null : finance_sunday();
+}
+
+/** Notice for collection pages limited to one Sunday; '' for top leaders. */
+function finance_scope_notice(): string
+{
+    $date = finance_scope_date();
+    if ($date === null) return '';
+    return '<div class="alert alert-info finance-scope-notice"><span><i class="fas fa-circle-info"></i> Showing Sunday '
+        . date('j F Y', strtotime($date)) . ' only. Entries you save with another date are kept, but only church leaders can see them.</span></div>';
+}
+
+/**
+ * Stops staff who are not top leaders from opening a collection entry of another date than the latest Sunday.
+ * $orLater also allows the days since then, for pledge payments, which come in on any day.
+ */
+function finance_require_sunday(string $table, string $dateColumn, int $id, bool $orLater = false): void
+{
+    global $conn;
+    $sunday = $id > 0 ? finance_scope_date() : null;
+    if ($sunday === null) return;
+    $result = $conn->query("SELECT 1 FROM `$table` WHERE id=$id AND DATE(`$dateColumn`)" . ($orLater ? '>=' : '=') . "'$sunday' LIMIT 1");
+    if (!$result || $result->num_rows === 0) deny_access('You can only open entries ' . ($orLater ? 'since ' : 'for ') . 'Sunday ' . date('j F Y', strtotime($sunday)) . '.');
+}
+
+function deny_access(string $message): never
+{
+    app_error_page(403, $message);
+}
+
+/**
+ * Called by requireLogin(), so it also covers the endpoints and receipts that do not load the page header.
+ * Uses the script that is really running, not the address typed in the browser.
+ */
+function enforce_finance_access(): void
+{
+    global $conn;
+    $script = app_script();
+    $file = basename($script);
+    $dir = basename(dirname($script));
+    $leadersOnly = 'Only church leaders with access to the finances can open this.';
+
+    if (isset(FINANCE_COLLECTIONS[$dir])) {
+        require_permission($dir . '.view');
+        $sunday = finance_scope_date();
+        if ($sunday === null) return;
+        if ($file === 'download_member_receipts.php') deny_access($leadersOnly);
+        [$table, $dateColumn] = FINANCE_COLLECTIONS[$dir];
+        foreach ([$_GET, $_POST] as $input) {
+            foreach (['id', 'tithe_id'] as $key) finance_require_sunday($table, $dateColumn, (int)($input[$key] ?? 0));
+        }
+    } elseif ($dir === 'expenses') {
+        if (!can_view_financials()) deny_access($leadersOnly);
+        if ($_SERVER['REQUEST_METHOD'] === 'GET') finance_log_viewed($conn, $script);
+    } elseif ($dir === 'reports') {
+        require_permission('reports.view');
+        if (!in_array($file, NON_FINANCIAL_REPORTS, true)) {
+            if (!can_view_financials()) deny_access($leadersOnly);
+            if ($file !== 'finance_log.php') finance_log_viewed($conn, $script);
+        }
+    } elseif ($dir === 'pledges') {
+        require_permission('pledges.view');
+        if ($file === 'statistics.php') {
+            if (!can_view_financials()) deny_access($leadersOnly);
+            finance_log_viewed($conn, $script);
+        }
+    } elseif ($dir === 'fundraising') {
+        require_permission('fundraising.view');
+        if ($file === 'download_receipt.php') finance_require_sunday('fundraising_collections', 'collection_date', (int)($_GET['id'] ?? 0));
+    }
 }

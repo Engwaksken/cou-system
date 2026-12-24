@@ -8,7 +8,7 @@ require_once '../includes/sidebar.php';
 require_once '../church_admin/common.php';
 require_once '../church_admin/install.php';
 
-ce_require_admin();
+ce_require_admin('announcements.manage');
 ce_install($conn);
 
 if (!isset($conn) || !($conn instanceof mysqli)) {

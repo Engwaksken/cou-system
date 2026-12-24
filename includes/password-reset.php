@@ -57,10 +57,10 @@ function password_reset_request(mysqli $conn, string $identity): array
     $identity = trim($identity);
 
     if ($identity === '') {
-        return ['success' => false, 'message' => 'Please enter your username or email.'];
+        return ['success' => false, 'message' => 'Please enter your member number, pledge number, username or email.'];
     }
     if (strlen($identity) > 190) {
-        return ['success' => false, 'message' => 'Username or email is too long.'];
+        return ['success' => false, 'message' => 'The details you entered are too long.'];
     }
 
     /* Per-browser throttle, so the form cannot be used to flood an inbox. */

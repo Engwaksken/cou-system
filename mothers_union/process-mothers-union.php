@@ -220,6 +220,7 @@ function record_mu_payment(mysqli $conn, int $muId, int $memberId, float $amount
     $stmt->execute();
     $id = (int)$conn->insert_id;
     $stmt->close();
+    finance_log_saved($conn, 'mothers_union_payments', $id);
     return $id;
 }
 
@@ -426,8 +427,8 @@ function mu_build_pdf(array $members, string $statusFilter): string
     // Grand-total footer
     $rows .= '<tr style="background:#f0ecff;font-weight:700;border-top:2px solid #4a1e8f">
         <td colspan="7" style="text-align:right;padding:5px 6px">Totals</td>
-        <td style="text-align:right;padding:5px 6px">' . mu_h(mu_money($totalSub)) . '</td>
-        <td style="text-align:right;padding:5px 6px">' . mu_h(mu_money($totalPaid)) . '</td>
+        <td style="text-align:right;padding:5px 6px">' . (can_view_financials() ? mu_h(mu_money($totalSub)) : '') . '</td>
+        <td style="text-align:right;padding:5px 6px">' . (can_view_financials() ? mu_h(mu_money($totalPaid)) : '') . '</td>
         <td colspan="2"></td>
     </tr>';
 
@@ -458,8 +459,8 @@ function mu_build_pdf(array $members, string $statusFilter): string
   <div class="summary-box"><div class="val">' . $total . '</div><div class="lbl">Total Enrolled</div></div>
   <div class="summary-box"><div class="val" style="color:#15803d">' . $active . '</div><div class="lbl">Active</div></div>
   <div class="summary-box"><div class="val" style="color:#6b7280">' . ($total - $active) . '</div><div class="lbl">Inactive / Suspended</div></div>
-  <div class="summary-box"><div class="val" style="color:#4a1e8f">' . mu_h(mu_money($totalSub)) . '</div><div class="lbl">Subscriptions</div></div>
-  <div class="summary-box"><div class="val" style="color:#1d4ed8">' . mu_h(mu_money($totalPaid)) . '</div><div class="lbl">Total Paid</div></div>
+  ' . (can_view_financials() ? '<div class="summary-box"><div class="val" style="color:#4a1e8f">' . mu_h(mu_money($totalSub)) . '</div><div class="lbl">Subscriptions</div></div>
+  <div class="summary-box"><div class="val" style="color:#1d4ed8">' . mu_h(mu_money($totalPaid)) . '</div><div class="lbl">Total Paid</div></div>' : '') . '
 </div>
 <table>
   <thead>
@@ -590,6 +591,7 @@ try {
                 $stmt->execute();
                 $muId = (int)$conn->insert_id;
                 $stmt->close();
+                finance_log_saved($conn, 'mothers_union', $muId);
 
                 $paymentId = record_mu_payment($conn, $muId, $memberId, $sub, $date, $paymentMethod, $notes);
                 $confirm   = $paymentId ? send_mu_payment_confirmation($conn, $paymentId)
@@ -628,11 +630,13 @@ try {
         $notes         = clean($_POST['notes']          ?? '');
         $paymentMethod = clean($_POST['payment_method'] ?? 'Cash') ?: 'Cash';
 
+        $before = finance_row($conn, 'mothers_union', $id);
         $stmt = $conn->prepare(
             "UPDATE mothers_union SET position=?, date_joined=?, subscription=?, status=?, notes=? WHERE id=?"
         );
         $stmt->bind_param('ssdssi', $position, $date, $sub, $status, $notes, $id);
         $stmt->execute(); $stmt->close();
+        finance_log_saved($conn, 'mothers_union', $id, $before);
 
         $paymentId = null;
         if ($sub > 0 && abs($sub - (float)($old['subscription'] ?? 0)) > 0.001) {
@@ -658,6 +662,7 @@ try {
     if ($action === 'delete') {
         $id = (int)($_POST['id'] ?? 0);
         if ($id <= 0) json_out(false, 'Invalid record ID.');
+        finance_log_removed($conn, 'mothers_union', $id);
         $stmt = $conn->prepare("DELETE FROM mothers_union WHERE id=?");
         $stmt->bind_param('i', $id); $stmt->execute(); $stmt->close();
         json_out(true, 'Record deleted successfully.');

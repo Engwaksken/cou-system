@@ -12,6 +12,7 @@ require_once '../church_admin/common.php';
 
 $ready = mc_tables_ready($conn, ['bible_verses']);
 $rows = $ready ? ce_query_all($conn, 'SELECT * FROM bible_verses ORDER BY display_date IS NULL, display_date DESC, id DESC') : [];
+$hasDevotion = $ready && in_array('reflection', ce_table_columns($conn, 'bible_verses'), true) && in_array('prayer_point', ce_table_columns($conn, 'bible_verses'), true);
 $publishedCount = count(array_filter($rows, fn($r) => $r['status'] === 'Published'));
 $today = date('Y-m-d');
 $recordFlags = JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP;
@@ -20,7 +21,7 @@ $recordFlags = JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP;
 <div class="main-content"><?php include '../includes/topbar.php'; ?><div class="content-area">
 <?php ce_show_flash(); ?>
 <div class="church-page-head">
-    <div><h2><i class="fas fa-book-bible"></i> Bible Verses</h2><p>Verses shown on the member welcome dashboard. A verse with a display date appears from that day; undated verses fill in when none is scheduled.</p></div>
+    <div><h2><i class="fas fa-book-bible"></i> Bible Verses</h2><p>The Word for Today that members read first. A verse with a display date is shown on that day. On every other day one is chosen automatically, from your undated verses and a built-in set, so there is always a Word for Today.</p></div>
     <?php if ($ready): ?><button type="button" class="btn btn-outline-primary" data-content-bulk="verses"><i class="fas fa-layer-group"></i> Add Multiple</button><button type="button" class="btn btn-primary" id="addBtn"><i class="fas fa-plus"></i> Add Verse</button><?php endif; ?>
 </div>
 <?php mc_worship_tabs('verses'); ?>
@@ -43,7 +44,7 @@ $recordFlags = JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP;
         <tbody>
         <?php foreach ($rows as $r):
             $published = $r['status'] === 'Published';
-            $record = ['id' => (int)$r['id'], 'reference' => $r['reference'], 'verse_text' => $r['verse_text'], 'translation' => $r['translation'], 'display_date' => $r['display_date'] ?? '', 'status' => $r['status']];
+            $record = ['id' => (int)$r['id'], 'reference' => $r['reference'], 'verse_text' => $r['verse_text'], 'translation' => $r['translation'], 'reflection' => $r['reflection'] ?? '', 'prayer_point' => $r['prayer_point'] ?? '', 'display_date' => $r['display_date'] ?? '', 'status' => $r['status']];
         ?>
             <tr data-search="<?= ce_h(mb_strtolower($r['reference'] . ' ' . $r['verse_text'] . ' ' . $r['translation'])) ?>">
                 <td><b><?= ce_h($r['reference']) ?></b></td>
@@ -80,6 +81,10 @@ $recordFlags = JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP;
         </div>
         <label>Verse Text<textarea name="verse_text" id="verse_text" rows="5" maxlength="2000" required></textarea>
             <small class="church-form-help">Only enter text from a translation the church may reproduce, such as a public-domain translation or one whose publisher permits this use, and name it in Translation.</small></label>
+        <?php if ($hasDevotion): ?>
+        <label>Reflection<textarea name="reflection" id="reflection" rows="4" maxlength="5000"></textarea><small class="church-form-help">A few lines that help members apply the verse today.</small></label>
+        <label>Prayer<textarea name="prayer_point" id="prayer_point" rows="2" maxlength="1000"></textarea></label>
+        <?php endif; ?>
         <div class="church-form-row">
             <label>Display Date<input type="date" name="display_date" id="display_date"><small class="church-form-help">Leave empty to show on any day.</small></label>
             <label>Status<select name="status" id="status"><option value="Draft">Draft</option><option value="Published">Published</option></select></label>
@@ -97,8 +102,8 @@ $recordFlags = JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP;
 <?php include '../includes/member-content-staff-assets.php'; ?>
 <script>
 mcBindTable({
-    addTitle: 'Add Verse', editTitle: 'Edit Verse', fields: ['reference', 'verse_text', 'translation', 'display_date', 'status'],
-    view: r => ({'Reference': r.reference, 'Translation': r.translation, 'Display Date': r.display_date || 'Any day', 'Status': r.status, 'Verse': r.verse_text})
+    addTitle: 'Add Verse', editTitle: 'Edit Verse', fields: ['reference', 'verse_text', 'translation', <?= $hasDevotion ? "'reflection', 'prayer_point', " : '' ?>'display_date', 'status'],
+    view: r => ({'Reference': r.reference, 'Translation': r.translation, 'Display Date': r.display_date || 'Any day', 'Status': r.status, 'Verse': r.verse_text, 'Reflection': r.reflection || '-', 'Prayer': r.prayer_point || '-'})
 });
 </script>
 </div></div><?php require_once '../includes/footer.php'; ?>

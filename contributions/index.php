@@ -31,12 +31,14 @@ $hasMembers = c_table_exists($conn, 'members');
 $hasProjects = c_table_exists($conn, 'projects');
 $csrfToken = $_SESSION['csrf_token'] ?? $_SESSION['csrf'] ?? '';
 
-$totalContributions = $hasContributions ? c_scalar($conn, "SELECT COUNT(*) FROM contributions") : 0;
-$totalAmount = $hasContributions ? c_scalar($conn, "SELECT COALESCE(SUM(amount),0) FROM contributions") : 0;
-$todayAmount = $hasContributions ? c_scalar($conn, "SELECT COALESCE(SUM(amount),0) FROM contributions WHERE contributed_on = CURDATE()") : 0;
-$thisMonthAmount = $hasContributions ? c_scalar($conn, "SELECT COALESCE(SUM(amount),0) FROM contributions WHERE YEAR(contributed_on)=YEAR(CURDATE()) AND MONTH(contributed_on)=MONTH(CURDATE())") : 0;
-$uniqueMembers = $hasContributions ? c_scalar($conn, "SELECT COUNT(DISTINCT member_id) FROM contributions WHERE member_id IS NOT NULL AND member_id > 0") : 0;
-$uniqueProjects = $hasContributions ? c_scalar($conn, "SELECT COUNT(DISTINCT project_id) FROM contributions WHERE project_id IS NOT NULL AND project_id > 0") : 0;
+$sundayOnly = finance_scope_date();
+$scope = $sundayOnly ? " AND DATE(contributed_on)='$sundayOnly'" : '';
+$totalContributions = $hasContributions ? c_scalar($conn, "SELECT COUNT(*) FROM contributions WHERE 1=1$scope") : 0;
+$totalAmount = $hasContributions ? c_scalar($conn, "SELECT COALESCE(SUM(amount),0) FROM contributions WHERE 1=1$scope") : 0;
+$todayAmount = $hasContributions ? c_scalar($conn, "SELECT COALESCE(SUM(amount),0) FROM contributions WHERE contributed_on = CURDATE()$scope") : 0;
+$thisMonthAmount = $hasContributions ? c_scalar($conn, "SELECT COALESCE(SUM(amount),0) FROM contributions WHERE YEAR(contributed_on)=YEAR(CURDATE()) AND MONTH(contributed_on)=MONTH(CURDATE())$scope") : 0;
+$uniqueMembers = $hasContributions ? c_scalar($conn, "SELECT COUNT(DISTINCT member_id) FROM contributions WHERE member_id IS NOT NULL AND member_id > 0$scope") : 0;
+$uniqueProjects = $hasContributions ? c_scalar($conn, "SELECT COUNT(DISTINCT project_id) FROM contributions WHERE project_id IS NOT NULL AND project_id > 0$scope") : 0;
 
 $members = [];
 if ($hasMembers) {
@@ -70,11 +72,12 @@ if ($hasProjects) {
 <div class="card"><div class="card-body"><strong>Setup required:</strong> contributions table was not found.</div></div>
 <?php else: ?>
 
+<?= finance_scope_notice() ?>
 <div class="contrib-stats-grid">
     <div class="contrib-stat-card"><div class="contrib-stat-icon"><i class="fas fa-receipt"></i></div><div><div class="contrib-stat-value" id="statCount"><?= number_format($totalContributions) ?></div><div class="contrib-stat-label">Total Records</div></div></div>
-    <div class="contrib-stat-card"><div class="contrib-stat-icon"><i class="fas fa-coins"></i></div><div><div class="contrib-stat-value" id="statTotal">UGX <?= number_format($totalAmount) ?></div><div class="contrib-stat-label">Total Amount</div></div></div>
-    <div class="contrib-stat-card"><div class="contrib-stat-icon"><i class="fas fa-calendar-day"></i></div><div><div class="contrib-stat-value" id="statToday">UGX <?= number_format($todayAmount) ?></div><div class="contrib-stat-label">Today</div></div></div>
-    <div class="contrib-stat-card"><div class="contrib-stat-icon"><i class="fas fa-calendar-alt"></i></div><div><div class="contrib-stat-value" id="statMonth">UGX <?= number_format($thisMonthAmount) ?></div><div class="contrib-stat-label">This Month</div></div></div>
+    <div class="contrib-stat-card"><div class="contrib-stat-icon"><i class="fas fa-coins"></i></div><div><div class="contrib-stat-value" id="statTotal">UGX <?= number_format($totalAmount) ?></div><div class="contrib-stat-label"><?= $sundayOnly ? 'Received That Sunday' : 'Total Amount' ?></div></div></div>
+    <div class="contrib-stat-card"<?= $sundayOnly ? ' style="display:none"' : '' ?>><div class="contrib-stat-icon"><i class="fas fa-calendar-day"></i></div><div><div class="contrib-stat-value" id="statToday">UGX <?= number_format($todayAmount) ?></div><div class="contrib-stat-label">Today</div></div></div>
+    <div class="contrib-stat-card"<?= $sundayOnly ? ' style="display:none"' : '' ?>><div class="contrib-stat-icon"><i class="fas fa-calendar-alt"></i></div><div><div class="contrib-stat-value" id="statMonth">UGX <?= number_format($thisMonthAmount) ?></div><div class="contrib-stat-label">This Month</div></div></div>
     <div class="contrib-stat-card"><div class="contrib-stat-icon"><i class="fas fa-users"></i></div><div><div class="contrib-stat-value" id="statMembers"><?= number_format($uniqueMembers) ?></div><div class="contrib-stat-label">Contributing Members</div></div></div>
     <div class="contrib-stat-card"><div class="contrib-stat-icon"><i class="fas fa-project-diagram"></i></div><div><div class="contrib-stat-value" id="statProjects"><?= number_format($uniqueProjects) ?></div><div class="contrib-stat-label">Supported Projects</div></div></div>
 </div>

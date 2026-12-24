@@ -1,6 +1,5 @@
 <?php
-require_once '../config/config.php'; requireLogin();
-$id = intval($_GET['id']??0);
-mysqli_query($conn,"DELETE FROM offertory WHERE id=$id");
-setFlash('Offertory record deleted.','success');
+// Entries are recorded, changed and removed on the list page, where every change is checked and logged.
+require_once '../config/config.php';
+requireLogin();
 redirect('index.php');

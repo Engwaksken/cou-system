@@ -14,12 +14,15 @@ const MN_CHANNELS = ['push', 'email', 'sms'];
 function mn_categories(): array
 {
     return [
+        'word'          => ['label' => 'Word of God', 'description' => 'The Word for today each morning, and new service summaries', 'push' => 1, 'email' => 0, 'sms' => 0],
+        // Only by push: the times are in includes/prayer-reminders.php.
+        'prayer'        => ['label' => 'Prayer time', 'description' => 'A reminder on your phone at your prayer times', 'push' => 1, 'email' => 0, 'sms' => 0, 'channels' => ['push']],
         'announcements' => ['label' => 'Announcements', 'description' => 'New church announcements', 'push' => 1, 'email' => 1, 'sms' => 0],
         'events'        => ['label' => 'Events', 'description' => 'New church events', 'push' => 1, 'email' => 1, 'sms' => 0],
         'programs'      => ['label' => 'Upcoming programs', 'description' => 'New programs and services', 'push' => 1, 'email' => 1, 'sms' => 0],
         'tips'          => ['label' => 'Health and education tips', 'description' => 'New tips from the departments', 'push' => 1, 'email' => 1, 'sms' => 0],
         'pledges'       => ['label' => 'Pledges', 'description' => 'When a pledge is recorded for you or fully paid', 'push' => 1, 'email' => 1, 'sms' => 0],
-        'payments'      => ['label' => 'Payments received', 'description' => 'Pledge payments, tithe, thanksgiving and contributions', 'push' => 1, 'email' => 1, 'sms' => 0],
+        'payments'      => ['label' => 'Payments received', 'description' => 'Pledge payments and project contributions', 'push' => 1, 'email' => 1, 'sms' => 0],
         // The website already texted pledge reminders, so SMS stays on by default here.
         'reminders'     => ['label' => 'Reminders', 'description' => 'Pledge balance on Saturday morning (and a push on Sunday before service), and programs and events the day before', 'push' => 1, 'email' => 1, 'sms' => 1],
     ];
@@ -103,10 +106,24 @@ function mn_save_prefs(mysqli $conn, int $memberId, array $settings): void
     $categories = mn_categories();
     foreach ($settings as $category => $channels) {
         if (!isset($categories[$category]) || !is_array($channels)) continue;
-        [$push, $email, $sms] = array_map(fn($ch) => !empty($channels[$ch]) ? 1 : 0, MN_CHANNELS);
+        $allowed = $categories[$category]['channels'] ?? MN_CHANNELS;
+        [$push, $email, $sms] = array_map(fn($ch) => in_array($ch, $allowed, true) && !empty($channels[$ch]) ? 1 : 0, MN_CHANNELS);
         mn_exec($conn, 'INSERT INTO member_notification_prefs (member_id, category, push, email, sms) VALUES (?,?,?,?,?)
             ON DUPLICATE KEY UPDATE push=VALUES(push), email=VALUES(email), sms=VALUES(sms)', 'isiii', [$memberId, $category, $push, $email, $sms]);
     }
+}
+
+/** Which channels can reach a member, and why not: [channel => ['available', 'note']]. */
+function mn_channels(mysqli $conn, int $memberId): array
+{
+    $contact = mn_contact($conn, $memberId);
+    $push = mn_push_configured();
+    $sms = mn_sms_configured($conn);
+    return [
+        'push' => ['available' => $push, 'note' => $push ? null : 'Push notifications are not switched on by the church yet.'],
+        'email' => ['available' => $contact['email'] !== '', 'note' => $contact['email'] !== '' ? $contact['email'] : 'Add an email address to your profile to get emails.'],
+        'sms' => ['available' => $contact['phone'] !== '' && $sms, 'note' => $contact['phone'] === '' ? 'Add a phone number to your profile to get SMS.' : ($sms ? $contact['phone'] : 'SMS is not switched on by the church yet.')],
+    ];
 }
 
 /**
@@ -169,7 +186,7 @@ function mn_deliver(mysqli $conn, int $limit = 200): array
         if (is_file(__DIR__ . $helper)) require_once __DIR__ . $helper;
     }
     $counts = ['push' => 0, 'email' => 0, 'sms' => 0];
-    $rows = mn_rows($conn, "SELECT * FROM member_notifications WHERE delivered_at IS NULL ORDER BY id LIMIT ?", 'i', [$limit]);
+    $rows = mn_rows($conn, "SELECT * FROM member_notifications WHERE delivered_at IS NULL ORDER BY category='prayer' DESC, id LIMIT ?", 'i', [$limit]);
     $site = mn_site_name($conn);
     foreach ($rows as $n) {
         $memberId = (int)$n['member_id'];
@@ -185,8 +202,8 @@ function mn_deliver(mysqli $conn, int $limit = 200): array
             } else {
                 $html = '<p>Hello ' . htmlspecialchars($contact['name'], ENT_QUOTES, 'UTF-8') . ',</p><h3>' . htmlspecialchars((string)$n['title'], ENT_QUOTES, 'UTF-8') . '</h3>'
                     . '<p>' . nl2br(htmlspecialchars((string)$n['body'], ENT_QUOTES, 'UTF-8')) . '</p>'
-                    . '<p style="color:#666;font-size:12px">You can change which messages you receive in the member app under Notification settings.</p>';
-                $text = "Hello {$contact['name']},\n\n{$n['title']}\n\n{$n['body']}\n\nYou can change which messages you receive in the member app under Notification settings.";
+                    . '<p style="color:#666;font-size:12px">You can change which messages you receive on the church website or in the app, under Notification settings.</p>';
+                $text = "Hello {$contact['name']},\n\n{$n['title']}\n\n{$n['body']}\n\nYou can change which messages you receive on the church website or in the app, under Notification settings.";
                 $status['email'] = sendSystemEmail($conn, $contact['email'], $contact['name'], "$site: {$n['title']}", $html, $text) ? 'sent' : 'failed';
             }
         }

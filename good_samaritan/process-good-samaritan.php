@@ -54,7 +54,7 @@ try {
     $action = $_SERVER['REQUEST_METHOD'] === 'POST' ? gs_post('action') : gs_get('action', 'list');
 
     if ($action === 'list') {
-        $res = $conn->query(gs_select_sql() . " ORDER BY g.given_on DESC, g.id DESC");
+        $res = $conn->query(gs_select_sql() . (($sunday = finance_scope_date()) !== null ? " WHERE DATE(g.given_on)='$sunday'" : '') . " ORDER BY g.given_on DESC, g.id DESC");
         $items = [];
         while ($row = $res->fetch_assoc()) $items[] = $row;
         gs_json(true, '', ['items' => $items]);
@@ -101,21 +101,25 @@ try {
             $stmt->bind_param('sidsssi', $receipt, $member_id, $amount, $method, $date, $notes, $by);
             $stmt->execute(); $newId = $stmt->insert_id; $stmt->close();
             if ($hasService) gs_save_service($conn, $newId, $serviceType, $session);
+            finance_log_saved($conn, 'good_samaritan', (int)$newId);
             gs_json(true, 'Good Samaritan collection recorded. Receipt: ' . $receipt, ['id' => $newId]);
         }
 
         if ($id <= 0) gs_json(false, 'Invalid record ID.');
         $recordedBy = (int)($_SESSION['user_id'] ?? 0) ?: null;
+        $before = finance_row($conn, 'good_samaritan', $id);
         $stmt = $conn->prepare("UPDATE good_samaritan SET receipt_no=?, member_id=?, amount=?, payment_method=?, given_on=?, notes=?, recorded_by=? WHERE id=?");
         $stmt->bind_param('sidsssii', $receipt, $member_id, $amount, $method, $date, $notes, $recordedBy, $id);
         $stmt->execute(); $stmt->close();
         if ($hasService) gs_save_service($conn, $id, $serviceType, $session);
+        finance_log_saved($conn, 'good_samaritan', $id, $before);
         gs_json(true, 'Good Samaritan collection updated.');
     }
 
     if ($action === 'delete') {
         $id = (int)gs_post('id', 0);
         if ($id <= 0) gs_json(false, 'Invalid record ID.');
+        finance_log_removed($conn, 'good_samaritan', $id);
         $stmt = $conn->prepare("DELETE FROM good_samaritan WHERE id=?");
         $stmt->bind_param('i', $id); $stmt->execute(); $stmt->close();
         gs_json(true, 'Good Samaritan collection deleted.');

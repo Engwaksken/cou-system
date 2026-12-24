@@ -55,7 +55,8 @@ try {
     $action = $_SERVER['REQUEST_METHOD'] === 'POST' ? post('action') : getv('action', 'list');
 
     if ($action === 'list') {
-        $sql = contribution_select_sql() . " ORDER BY c.contributed_on DESC, c.id DESC";
+        $sunday = finance_scope_date();
+        $sql = contribution_select_sql() . ($sunday !== null ? " WHERE DATE(c.contributed_on)='$sunday'" : '') . " ORDER BY c.contributed_on DESC, c.id DESC";
         $res = $conn->query($sql);
         $items = [];
         while ($row = $res->fetch_assoc()) $items[] = $row;
@@ -92,19 +93,23 @@ try {
             $stmt = $conn->prepare("INSERT INTO contributions (receipt_no, member_id, project_id, amount, payment_method, contributed_on, notes) VALUES (?, ?, ?, ?, ?, ?, ?)");
             $stmt->bind_param('siidsss', $receipt, $member_id, $project_id, $amount, $method, $date, $notes);
             $stmt->execute(); $newId = $stmt->insert_id; $stmt->close();
+            finance_log_saved($conn, 'contributions', (int)$newId);
             json_out(true, 'Contribution recorded. Receipt: ' . $receipt, ['id' => $newId]);
         }
 
         if ($id <= 0) json_out(false, 'Invalid contribution ID.');
+        $before = finance_row($conn, 'contributions', $id);
         $stmt = $conn->prepare("UPDATE contributions SET receipt_no=?, member_id=?, project_id=?, amount=?, payment_method=?, contributed_on=?, notes=? WHERE id=?");
         $stmt->bind_param('siidsssi', $receipt, $member_id, $project_id, $amount, $method, $date, $notes, $id);
         $stmt->execute(); $stmt->close();
+        finance_log_saved($conn, 'contributions', $id, $before);
         json_out(true, 'Contribution updated successfully.');
     }
 
     if ($action === 'delete') {
         $id = (int)post('id', 0);
         if ($id <= 0) json_out(false, 'Invalid contribution ID.');
+        finance_log_removed($conn, 'contributions', $id);
         $stmt = $conn->prepare("DELETE FROM contributions WHERE id=?");
         $stmt->bind_param('i', $id); $stmt->execute(); $stmt->close();
         json_out(true, 'Contribution deleted successfully.');

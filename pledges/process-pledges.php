@@ -392,6 +392,10 @@ try {
     pledge_ensure_recorded_by();
     $recorderId = pledge_recorder_id();
     $action = $_REQUEST['action'] ?? 'list';
+    // Staff who are not top leaders open and correct the payments received since the latest Sunday only.
+    if (in_array($action, ['update_payment', 'delete_payment', 'send_receipt'], true)) {
+        finance_require_sunday('pledge_payments', 'paid_on', (int)($_POST['payment_id'] ?? $_GET['payment_id'] ?? 0), true);
+    }
 
     if ($action === 'prepare_pledges') {
         if (!table_exists('pledge_payments')) pj(false, 'pledge_payments table does not exist.');
@@ -523,12 +527,13 @@ try {
                         $stmt->bind_param('sisddsssi',$pledgeNo,$memberId,$reason,$entry['amount_pledged'],$paid,$date,$pending,$note,$recorderId);
                     }
                     if (!$stmt->execute()) throw new RuntimeException('Could not create annual pledge for '.$entry['pledge_no'].': '.$stmt->error);
-                    $pledgeId=(int)$stmt->insert_id; $stmt->close(); $created++;
+                    $pledgeId=(int)$stmt->insert_id; $stmt->close(); $created++; finance_log_saved($conn,'pledges',$pledgeId);
                 } else {
                     $pledgeId=(int)$pledge['id'];
                     if (abs((float)$pledge['amount_pledged']-(float)$entry['amount_pledged'])>0.005) {
-                        $amountPledged=(float)$entry['amount_pledged']; $stmt=$conn->prepare('UPDATE pledges SET amount_pledged=? WHERE id=?'); $stmt->bind_param('di',$amountPledged,$pledgeId); $stmt->execute(); $stmt->close();
+                        $amountPledged=(float)$entry['amount_pledged']; $before=finance_row($conn,'pledges',$pledgeId); $stmt=$conn->prepare('UPDATE pledges SET amount_pledged=? WHERE id=?'); $stmt->bind_param('di',$amountPledged,$pledgeId); $stmt->execute(); $stmt->close();
                         recalc_pledge($pledgeId);
+                        finance_log_saved($conn,'pledges',$pledgeId,$before);
                     }
                 }
                 $dup=$conn->prepare('SELECT id FROM pledge_payments WHERE pledge_id=? AND amount=? AND paid_on=? LIMIT 1');
@@ -538,7 +543,7 @@ try {
                 $stmt=$conn->prepare('INSERT INTO pledge_payments (pledge_id,amount,paid_on,method,receipt_no,notes,recorded_by) VALUES (?,?,?,?,?,?,?)');
                 $stmt->bind_param('idssssi',$pledgeId,$amountPaid,$paidOn,$method,$receipt,$notes,$recorderId);
                 if (!$stmt->execute()) throw new RuntimeException('Payment import failed for pledge '.$entry['pledge_no'].': '.$stmt->error);
-                $stmt->close(); $paymentsAdded++; recalc_pledge($pledgeId);
+                $importedId=(int)$stmt->insert_id; $stmt->close(); $paymentsAdded++; recalc_pledge($pledgeId); finance_log_saved($conn,'pledge_payments',$importedId);
             }
             $conn->commit();
         } catch (Throwable $e) { $conn->rollback(); throw $e; }
@@ -612,6 +617,8 @@ try {
                 LEFT JOIN members m ON m.id=p.member_id $memberJoin
                 WHERE pp.paid_on>='$monthStart' AND pp.paid_on<'$monthEnd' AND p.status<>'Cancelled'$memberAnd")['t'] ?? 0)
             : 0.0;
+        // Money totals over time are for top leaders; others still get the counts.
+        if (!can_view_financials()) $stats = array_diff_key($stats, array_flip(['total', 'paid', 'this_year', 'last_year', 'paid_this_month']));
         pj(true, '', ['items' => $rows, 'stats' => $stats ?: []]);
     }
 
@@ -626,6 +633,11 @@ try {
         if ($from !== '' || $to !== '') {
             $monthStart = $from !== '' ? $from : '1900-01-01';
             $monthEnd = (new DateTimeImmutable($to !== '' ? $to : date('Y-m-d')))->modify('+1 day')->format('Y-m-d');
+        }
+        $sunday = finance_scope_date();
+        if ($sunday !== null) {
+            $monthStart = $sunday;
+            $monthEnd = (new DateTimeImmutable($sunday))->modify('+1 day')->format('Y-m-d');
         }
         [$memberSelect, $memberJoin, $memberConds] = pledge_member_filters();
         $memberAnd = $memberConds ? ' AND '.implode(' AND ', $memberConds) : '';
@@ -652,7 +664,7 @@ try {
         if (!$row) pj(false, 'Pledge not found.');
         $row['purpose'] = pledge_purpose($row);
         $row = pledge_recorder_names([$row])[0];
-        $payments = table_exists('pledge_payments') ? pledge_recorder_names(many("SELECT pp.*, ru.full_name AS recorded_by_login FROM pledge_payments pp LEFT JOIN users ru ON ru.id=pp.recorded_by WHERE pp.pledge_id=$id ORDER BY pp.paid_on DESC,pp.id DESC")) : [];
+        $payments = table_exists('pledge_payments') ? pledge_recorder_names(many("SELECT pp.*, ru.full_name AS recorded_by_login FROM pledge_payments pp LEFT JOIN users ru ON ru.id=pp.recorded_by WHERE pp.pledge_id=$id".(finance_scope_date() !== null ? " AND pp.paid_on>='".finance_scope_date()."'" : '')." ORDER BY pp.paid_on DESC,pp.id DESC")) : [];
         pj(true, '', ['item' => $row, 'payments' => $payments]);
     }
 
@@ -698,15 +710,18 @@ try {
         $typeSql = $typeSet !== '' ? ", $typeSet" : '';
         if ($id > 0) {
             if (!one("SELECT id FROM pledges WHERE id=$id LIMIT 1")) pj(false, 'Pledge not found.');
+            $before = finance_row($conn, 'pledges', $id);
             $ok = $conn->query("UPDATE pledges SET pledge_no='$no', member_id=$member_id, project_id=$pidSql, pledge_reason='".hsql($reason)."', amount_pledged=$amountSql, pledge_date='".hsql($pledge_date)."', due_date=$dueSql, status='".hsql($status)."', notes='".hsql($notes)."'$typeSql WHERE id=$id");
             if (!$ok) pj(false, 'Update failed: '.$conn->error);
             recalc_pledge($id);
+            finance_log_saved($conn, 'pledges', $id, $before);
             pj(true, 'Pledge updated successfully.');
         }
         $recordedSql = $recorderId !== null ? (string)$recorderId : 'NULL';
         $ok = $conn->query("INSERT INTO pledges SET recorded_by=$recordedSql, pledge_no='$no', member_id=$member_id, project_id=$pidSql, pledge_reason='".hsql($reason)."', amount_pledged=$amountSql, amount_paid=0, pledge_date='".hsql($pledge_date)."', due_date=$dueSql, status='".hsql($status)."', notes='".hsql($notes)."'$typeSql");
         if (!$ok) pj(false, 'Insert failed: '.$conn->error);
         $newId = (int)$conn->insert_id;
+        finance_log_saved($conn, 'pledges', $newId);
         pj(true, 'Pledge recorded successfully.', ['id' => $newId, 'pledge_no' => $memberPledgeNo]);
     }
 
@@ -730,6 +745,7 @@ try {
                 if ($pledgeNo === '') throw new RuntimeException('Entry '.($i+1).': the selected member has no pledge number.');
                 $stmt->bind_param('sisdssi', $pledgeNo, $memberId, $reason, $amount, $date, $notes, $recorderId);
                 if (!$stmt->execute()) throw new RuntimeException('Entry '.($i+1).' failed: '.$stmt->error);
+                finance_log_saved($conn, 'pledges', (int)$stmt->insert_id);
                 $saved++;
             }
             $conn->commit();
@@ -759,6 +775,7 @@ try {
         $paymentId = (int)$stmt->insert_id;
         $stmt->close();
         recalc_pledge($pledge_id);
+        finance_log_saved($conn, 'pledge_payments', $paymentId);
         $emailSent = pledge_member_wants((int)($p['member_id'] ?? 0) ?: null, 'payments', 'email') && send_pledge_receipt_email($paymentId);
         pj(true, $emailSent ? 'Payment recorded and receipt emailed successfully.' : 'Payment recorded successfully.', [
             'payment_id' => $paymentId,
@@ -789,6 +806,7 @@ try {
         $stmt->execute();
         $stmt->close();
         recalc_pledge($pledgeId);
+        finance_log_saved($conn, 'pledge_payments', $paymentId, $pay);
         pj(true, 'Payment updated. Receipt ' . ($pay['receipt_no'] ?: $paymentId) . ' now shows the corrected details.', ['pledge_id' => $pledgeId]);
     }
 
@@ -796,6 +814,7 @@ try {
         $paymentId = (int)($_POST['payment_id'] ?? 0);
         $pay = $paymentId > 0 ? one("SELECT pledge_id, receipt_no FROM pledge_payments WHERE id=$paymentId LIMIT 1") : null;
         if (!$pay) pj(false, 'Payment not found.');
+        finance_log_removed($conn, 'pledge_payments', $paymentId);
         $conn->query("DELETE FROM pledge_payments WHERE id=$paymentId");
         recalc_pledge((int)$pay['pledge_id']);
         pj(true, 'Payment ' . ($pay['receipt_no'] ?: $paymentId) . ' deleted.', ['pledge_id' => (int)$pay['pledge_id']]);
@@ -829,9 +848,12 @@ try {
         if ($id <= 0) pj(false, 'Invalid pledge ID.');
         $has = one("SELECT COUNT(*) c FROM pledge_payments WHERE pledge_id=$id");
         if ((int)($has['c'] ?? 0) > 0) {
+            $before = finance_row($conn, 'pledges', $id);
             $conn->query("UPDATE pledges SET status='Cancelled' WHERE id=$id");
+            finance_log_saved($conn, 'pledges', $id, $before);
             pj(true, 'Pledge has payments, so it was cancelled instead of deleted.');
         }
+        finance_log_removed($conn, 'pledges', $id);
         $ok = $conn->query("DELETE FROM pledges WHERE id=$id");
         if (!$ok) pj(false, 'Delete failed: '.$conn->error);
         pj(true, 'Pledge deleted successfully.');

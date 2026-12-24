@@ -921,6 +921,141 @@ $memberId =
 
 
         <!-- ==================================================
+             WORD OF GOD
+             ================================================== -->
+
+        <?php sidebar_section(
+            'Word of God'
+        ); ?>
+
+
+        <?php
+
+        navLink(
+            $sidebarBaseUrl .
+            'member/daily-word.php',
+            'fa-book-bible',
+            'Word for Today',
+            $dir,
+            $cur,
+            'daily-word.php',
+            'member.worship.view'
+        );
+
+        navLink(
+            $sidebarBaseUrl .
+            'member/service-summary.php',
+            'fa-book-open',
+            'Service Summaries',
+            $dir,
+            $cur,
+            'service-summary.php',
+            'member.services.view'
+        );
+
+        navLink(
+            $sidebarBaseUrl .
+            'member/services.php',
+            'fa-video',
+            'Live & Recorded Services',
+            $dir,
+            $cur,
+            'services.php',
+            'member.services.view'
+        );
+
+        navLink(
+            $sidebarBaseUrl .
+            'member/grow.php',
+            'fa-seedling',
+            'Grow in Faith',
+            $dir,
+            $cur,
+            'grow.php',
+            'member.worship.view'
+        );
+
+        navLink(
+            $sidebarBaseUrl .
+            'member/testimonies.php',
+            'fa-comment-dots',
+            'Testimonies',
+            $dir,
+            $cur,
+            'testimonies.php',
+            'member.worship.view'
+        );
+
+        navLink(
+            $sidebarBaseUrl .
+            'member/prayer-requests.php',
+            'fa-hands-praying',
+            'Prayer Requests',
+            $dir,
+            $cur,
+            'prayer-requests.php',
+            'member.worship.view'
+        );
+
+        navLink(
+            $sidebarBaseUrl .
+            'member/prayers.php',
+            'fa-praying-hands',
+            'Prayer Guide',
+            $dir,
+            $cur,
+            'prayers.php',
+            'member.worship.view'
+        );
+
+        navLink(
+            $sidebarBaseUrl .
+            'member/order-of-service.php',
+            'fa-list-ol',
+            'Order of Service',
+            $dir,
+            $cur,
+            'order-of-service.php',
+            'member.worship.view'
+        );
+
+        navLink(
+            $sidebarBaseUrl .
+            'member/hymns.php',
+            'fa-music',
+            'Church Songs',
+            $dir,
+            $cur,
+            'hymns.php',
+            'member.worship.view'
+        );
+
+        navLink(
+            $sidebarBaseUrl .
+            'member/annual-theme.php',
+            'fa-cross',
+            'Annual Church Theme',
+            $dir,
+            $cur,
+            'annual-theme.php',
+            'member.theme.view'
+        );
+
+        navLink(
+            $sidebarBaseUrl .
+            'member/notebook.php',
+            'fa-book',
+            'My Notebook',
+            $dir,
+            $cur,
+            'notebook.php',
+            'member.notebook.manage'
+        );
+
+        ?>
+
+
+        <!-- ==================================================
              MY FAMILY / REGISTERS
              ================================================== -->
 
@@ -1105,30 +1240,6 @@ $memberId =
 
         navLink(
             $sidebarBaseUrl .
-            'member/services.php',
-            'fa-video',
-            'Live & Recorded Services',
-            $dir,
-            $cur,
-            'services.php',
-            'member.services.view'
-        );
-
-
-        navLink(
-            $sidebarBaseUrl .
-            'member/service-details.php',
-            'fa-book-open',
-            'Service Details',
-            $dir,
-            $cur,
-            'service-details.php',
-            'member.services.view'
-        );
-
-
-        navLink(
-            $sidebarBaseUrl .
             'member/updates.php',
             'fa-bullhorn',
             'Church Updates',
@@ -1152,18 +1263,6 @@ $memberId =
 
         navLink(
             $sidebarBaseUrl .
-            'member/annual-theme.php',
-            'fa-cross',
-            'Annual Church Theme',
-            $dir,
-            $cur,
-            'annual-theme.php',
-            'member.theme.view'
-        );
-
-
-        navLink(
-            $sidebarBaseUrl .
             'member/harvests.php',
             'fa-wheat-awn',
             'Church Harvests',
@@ -1171,42 +1270,6 @@ $memberId =
             $cur,
             'harvests.php',
             'member.harvests.view'
-        );
-
-
-        navLink(
-            $sidebarBaseUrl .
-            'member/order-of-service.php',
-            'fa-list-ol',
-            'Order of Service',
-            $dir,
-            $cur,
-            'order-of-service.php',
-            'member.worship.view'
-        );
-
-
-        navLink(
-            $sidebarBaseUrl .
-            'member/prayers.php',
-            'fa-praying-hands',
-            'Prayer Guide',
-            $dir,
-            $cur,
-            'prayers.php',
-            'member.worship.view'
-        );
-
-
-        navLink(
-            $sidebarBaseUrl .
-            'member/hymns.php',
-            'fa-music',
-            'Church Songs',
-            $dir,
-            $cur,
-            'hymns.php',
-            'member.worship.view'
         );
 
 
@@ -1238,17 +1301,6 @@ $memberId =
         );
 
 
-        navLink(
-            $sidebarBaseUrl .
-            'member/notebook.php',
-            'fa-book',
-            'My Notebook',
-            $dir,
-            $cur,
-            'notebook.php',
-            'member.notebook.manage'
-        );
-
         ?>
 
 
@@ -1258,40 +1310,12 @@ $memberId =
              ================================================== -->
 
         <?php sidebar_section(
-            'My Giving'
+            'My Pledges & Support'
         ); ?>
 
 
         <?php
 
-
-
-        navLink(
-            $sidebarBaseUrl .
-            'member/giving.php?tab=tithe',
-            'fa-coins',
-            'My Tithe',
-            $dir,
-            $cur,
-            'giving.php',
-            'member.giving.view',
-            'tab',
-            'tithe'
-        );
-
-
-        navLink(
-            $sidebarBaseUrl .
-            'member/giving.php?tab=thanksgiving',
-            'fa-hands-praying',
-            'My Thanksgiving',
-            $dir,
-            $cur,
-            'giving.php',
-            'member.giving.view',
-            'tab',
-            'thanksgiving'
-        );
 
 
         navLink(
@@ -1307,6 +1331,31 @@ $memberId =
             'pledges'
         );
 
+        navLink(
+            $sidebarBaseUrl .
+            'member/giving.php?tab=projects',
+            'fa-hand-holding-dollar',
+            'My Project Contributions',
+            $dir,
+            $cur,
+            'giving.php',
+            'member.giving.view',
+            'tab',
+            'projects'
+        );
+
+        navLink(
+            $sidebarBaseUrl .
+            'member/giving.php?tab=events',
+            'fa-calendar-check',
+            'My Event Contributions',
+            $dir,
+            $cur,
+            'giving.php',
+            'member.giving.view',
+            'tab',
+            'events'
+        );
 
         navLink(
             $sidebarBaseUrl .
@@ -1317,20 +1366,6 @@ $memberId =
             $cur,
             'pledges.php',
             'member.pledges.manage'
-        );
-
-
-        navLink(
-            $sidebarBaseUrl .
-            'member/giving.php?tab=contributions',
-            'fa-hand-holding-dollar',
-            'My Contributions',
-            $dir,
-            $cur,
-            'giving.php',
-            'member.giving.view',
-            'tab',
-            'contributions'
         );
 
 
@@ -1442,6 +1477,17 @@ $memberId =
             $dir,
             $cur,
             'profile.php',
+            'member.profile.view'
+        );
+
+        navLink(
+            $sidebarBaseUrl .
+            'member/notifications.php',
+            'fa-bell',
+            'Notification Settings',
+            $dir,
+            $cur,
+            'notifications.php',
             'member.profile.view'
         );
 
@@ -1767,6 +1813,10 @@ $memberId =
             || sidebar_can('prayers.manage')
             || sidebar_can('order_of_service.manage')
             || sidebar_can('hymns.manage')
+            || sidebar_can('word_reading.view')
+            || sidebar_can('faith_content.manage')
+            || sidebar_can('testimonies.manage')
+            || sidebar_can('prayer_requests.manage')
         ): ?>
 
         <?php sidebar_section(
@@ -1803,6 +1853,43 @@ $memberId =
             'education'
         );
 
+
+        navLink(
+            $sidebarBaseUrl .
+            'worship_resources/faith.php',
+            'fa-seedling',
+            'Faith Lessons',
+            $dir,
+            $cur,
+            'faith.php',
+            'faith_content.manage'
+        );
+
+        navLink(
+            $sidebarBaseUrl .
+            'worship_resources/fellowship.php?tab=testimonies',
+            'fa-comment-dots',
+            'Testimonies',
+            $dir,
+            $cur,
+            'fellowship.php',
+            'testimonies.manage',
+            'tab',
+            'testimonies'
+        );
+
+        navLink(
+            $sidebarBaseUrl .
+            'worship_resources/fellowship.php?tab=requests',
+            'fa-hands-praying',
+            'Prayer Requests',
+            $dir,
+            $cur,
+            'fellowship.php',
+            'prayer_requests.manage',
+            'tab',
+            'requests'
+        );
 
         navLink(
             $sidebarBaseUrl .
@@ -1848,6 +1935,18 @@ $memberId =
             $cur,
             'hymns.php',
             'hymns.manage'
+        );
+
+
+        navLink(
+            $sidebarBaseUrl .
+            'worship_resources/word-reading.php',
+            'fa-book-open-reader',
+            'Daily Word Reading',
+            $dir,
+            $cur,
+            'word-reading.php',
+            'word_reading.view'
         );
 
         ?>
@@ -1939,16 +2038,18 @@ $memberId =
             'good_samaritan.view'
         );
 
-        navLink(
-            $sidebarBaseUrl .
-            'expenses/',
-            'fa-receipt',
-            'Expenses',
-            $dir,
-            $cur,
-            'expenses',
-            'expenses.view'
-        );
+        if (can_view_financials()) {
+            navLink(
+                $sidebarBaseUrl .
+                'expenses/',
+                'fa-receipt',
+                'Expenses',
+                $dir,
+                $cur,
+                'expenses',
+                'dashboard.view'
+            );
+        }
 
         navLink(
             $sidebarBaseUrl .
@@ -2117,16 +2218,28 @@ $memberId =
 
         <?php
 
-        navLink(
-            $sidebarBaseUrl .
-            'reports/finance.php',
-            'fa-file-invoice-dollar',
-            'Financial Statements',
-            $dir,
-            $cur,
-            'finance.php',
-            'reports.view'
-        );
+        if (can_view_financials()) {
+            navLink(
+                $sidebarBaseUrl . 'reports/finance_log.php',
+                'fa-clock-rotate-left',
+                'Finance Activity Log',
+                $dir,
+                $cur,
+                'finance_log.php',
+                'reports.view'
+            );
+
+            navLink(
+                $sidebarBaseUrl .
+                'reports/finance.php',
+                'fa-file-invoice-dollar',
+                'Financial Statements',
+                $dir,
+                $cur,
+                'finance.php',
+                'reports.view'
+            );
+        }
 
 
         navLink(
@@ -2144,7 +2257,7 @@ $memberId =
             $sidebarBaseUrl .
             'reports/warden_weekly.php',
             'fa-clipboard-list',
-            "Warden's Weekly Report",
+            can_view_financials() ? "Warden's Weekly Report" : "Warden's Sunday Report",
             $dir,
             $cur,
             'warden_weekly.php',

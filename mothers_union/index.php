@@ -28,7 +28,7 @@ $csrf       = $_SESSION['csrf_token'] ?? $_SESSION['csrf'] ?? '';
 $total    = $hasMU ? mu_scalar($conn, "SELECT COUNT(*) FROM mothers_union") : 0;
 $active   = $hasMU ? mu_scalar($conn, "SELECT COUNT(*) FROM mothers_union WHERE COALESCE(status,'Active')='Active'") : 0;
 $inactive = max(0, $total - $active);
-$subs     = $hasMU ? mu_scalar($conn, "SELECT COALESCE(SUM(subscription),0) FROM mothers_union") : 0;
+$subs     = $hasMU && can_view_financials() ? mu_scalar($conn, "SELECT COALESCE(SUM(subscription),0) FROM mothers_union") : 0;
 
 /* Female members not yet enrolled */
 $members = [];
@@ -126,7 +126,7 @@ $positions = ['Member','Chairperson','Vice Chairperson','Secretary','Treasurer',
                 <div class="stat-label">Active Members</div>
             </div>
         </div>
-        <div class="stat-card">
+        <div class="stat-card church-total">
             <div class="stat-icon" style="background:rgba(212,160,23,.15);color:var(--accent)">
                 <i class="fas fa-money-bill-wave"></i>
             </div>

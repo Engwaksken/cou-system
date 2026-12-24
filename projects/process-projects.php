@@ -36,7 +36,11 @@ try {
         $res = mysqli_query($conn,$sql);
         if (!$res) pj_json(false, mysqli_error($conn));
         $items=[];
-        while($row=mysqli_fetch_assoc($res)) $items[]=$row;
+        while($row=mysqli_fetch_assoc($res)) {
+            // What has been raised over time is for top leaders.
+            if (!can_view_financials()) unset($row['total_raised'], $row['contribution_count']);
+            $items[]=$row;
+        }
         pj_json(true,'Loaded',['items'=>$items]);
     }
 
@@ -50,8 +54,9 @@ try {
         mysqli_stmt_close($stmt);
         if(!$item) pj_json(false,'Project not found.');
 
+        // Who gave is for top leaders.
         $contribs=[];
-        if (pj_table_exists('contributions') && pj_col_exists('contributions','project_id')) {
+        if (can_view_financials() && pj_table_exists('contributions') && pj_col_exists('contributions','project_id')) {
           $nameSql = pj_table_exists('members')
     ? "COALESCE(NULLIF(TRIM(m.full_name), ''), 'Member')"
     : "'Member'";

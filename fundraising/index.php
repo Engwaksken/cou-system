@@ -21,7 +21,7 @@ $csrfToken = $_SESSION['csrf_token'] ?? $_SESSION['csrf'] ?? '';
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
     <!-- Export group -->
-    <div style="display:flex;gap:6px">
+    <div class="church-total" style="display:flex;gap:6px">
       <button type="button" class="btn btn-outline btn-sm" id="frBtnExportCSV" title="Export campaigns as CSV">
         <i class="fas fa-file-csv"></i> Export CSV
       </button>
@@ -53,13 +53,14 @@ $csrfToken = $_SESSION['csrf_token'] ?? $_SESSION['csrf'] ?? '';
   </button>
 </div>
 
+<?= finance_scope_notice() ?>
 <div class="module-stats-grid stats-grid three-per-row">
   <div class="stat-card"><div class="stat-icon"><i class="fas fa-bullhorn"></i></div><div><div class="stat-value" id="frStatCampaigns">0</div><div class="stat-label">Campaigns</div></div></div>
   <div class="stat-card"><div class="stat-icon"><i class="fas fa-play-circle"></i></div><div><div class="stat-value" id="frStatActive">0</div><div class="stat-label">Active</div></div></div>
-  <div class="stat-card"><div class="stat-icon"><i class="fas fa-donate"></i></div><div><div class="stat-value" id="frStatCollections">0</div><div class="stat-label">Collections</div></div></div>
-  <div class="stat-card"><div class="stat-icon"><i class="fas fa-coins"></i></div><div><div class="stat-value" id="frStatRaised">UGX 0</div><div class="stat-label">Raised</div></div></div>
+  <div class="stat-card church-total"><div class="stat-icon"><i class="fas fa-donate"></i></div><div><div class="stat-value" id="frStatCollections">0</div><div class="stat-label">Collections</div></div></div>
+  <div class="stat-card church-total"><div class="stat-icon"><i class="fas fa-coins"></i></div><div><div class="stat-value" id="frStatRaised">UGX 0</div><div class="stat-label">Raised</div></div></div>
   <div class="stat-card"><div class="stat-icon"><i class="fas fa-flag-checkered"></i></div><div><div class="stat-value" id="frStatTarget">UGX 0</div><div class="stat-label">Target</div></div></div>
-  <div class="stat-card"><div class="stat-icon"><i class="fas fa-chart-line"></i></div><div><div class="stat-value" id="frStatPercent">0%</div><div class="stat-label">Overall Progress</div></div></div>
+  <div class="stat-card church-total"><div class="stat-icon"><i class="fas fa-chart-line"></i></div><div><div class="stat-value" id="frStatPercent">0%</div><div class="stat-label">Overall Progress</div></div></div>
 </div>
 
 <div class="card">
@@ -139,10 +140,10 @@ $csrfToken = $_SESSION['csrf_token'] ?? $_SESSION['csrf'] ?? '';
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
         <h5 class="mb-0">Collections</h5>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button type="button" class="btn btn-outline btn-sm" id="frBtnExportCollectionsCSV" title="Export this campaign's collections as CSV">
+          <button type="button" class="btn btn-outline btn-sm church-total" id="frBtnExportCollectionsCSV" title="Export this campaign's collections as CSV">
             <i class="fas fa-file-csv"></i> CSV
           </button>
-          <button type="button" class="btn btn-outline btn-sm" id="frBtnExportCollectionsPDF" title="Export this campaign's collections as PDF">
+          <button type="button" class="btn btn-outline btn-sm church-total" id="frBtnExportCollectionsPDF" title="Export this campaign's collections as PDF">
             <i class="fas fa-file-pdf"></i> PDF
           </button>
           <button type="button" class="btn btn-success btn-sm" id="frViewAddCollection">

@@ -116,12 +116,12 @@ $csrfToken = login_csrf_token();
       <input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
 
       <div class="form-group">
-        <label><i class="fa fa-user"></i> Username or Email</label>
+        <label><i class="fa fa-user"></i> Member No, Pledge No, Username or Email</label>
         <input
           type="text"
           name="identity"
           class="form-control"
-          placeholder="Enter username or email"
+          placeholder="Enter your member or pledge number"
           value="<?= h((string)($_POST['identity'] ?? '')) ?>"
           required
           autofocus
@@ -160,6 +160,7 @@ $csrfToken = login_csrf_token();
       <button type="submit" class="btn-login">
         <i class="fa fa-sign-in-alt"></i> Sign In
       </button>
+      <p style="margin:14px 0 0;color:var(--text-muted);font-size:13px;line-height:1.5;">First time here? Sign in with the starting password from the church office, then create your own.</p>
     </form>
 
     <div class="login-footer">

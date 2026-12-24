@@ -144,6 +144,43 @@ function member_fields_zone_options(mysqli $conn): array
     return [];
 }
 
+/**
+ * Free pledge numbers counting up from $start ("P-050" gives P-050, P-051 ...), skipping any already used by a
+ * member or a pledge. With no $start, it carries on from the highest number in the style most members have.
+ * Empty when $start does not end in a number.
+ */
+function member_fields_next_pledge_numbers(mysqli $conn, string $start, int $count): array
+{
+    $used = []; $styles = [];
+    $res = $conn->query("SELECT pledge_no FROM members WHERE TRIM(COALESCE(pledge_no,''))<>''");
+    while ($res && $row = $res->fetch_row()) {
+        $no = trim((string)$row[0]);
+        $used[member_fields_pledge_key($no)] = true;
+        if (preg_match('/^(.*?)(\d{1,9})$/', $no, $m)) $styles[$m[1]][] = $m[2];
+    }
+    if (member_fields_column_exists($conn, 'pledges', 'pledge_no')) {
+        $res = $conn->query("SELECT DISTINCT pledge_no FROM pledges WHERE TRIM(COALESCE(pledge_no,''))<>''");
+        while ($res && $row = $res->fetch_row()) $used[member_fields_pledge_key((string)$row[0])] = true;
+    }
+    $start = trim($start);
+    if ($start === '') {
+        uasort($styles, fn($a, $b) => count($b) <=> count($a));
+        $prefix = (string)(array_key_first($styles) ?? 'P-');
+        $numbers = $styles[$prefix] ?? ['000'];
+        $next = max(array_map('intval', $numbers)) + 1;
+        $width = max(array_map('strlen', $numbers));
+    } elseif (preg_match('/^(.*?)(\d{1,9})$/', $start, $m)) {
+        [$prefix, $next, $width] = [$m[1], (int)$m[2], strlen($m[2])];
+    } else {
+        return [];
+    }
+    for ($out = []; count($out) < $count; $next++) {
+        $no = $prefix . str_pad((string)$next, $width, '0', STR_PAD_LEFT);
+        if (!isset($used[member_fields_pledge_key($no)])) $out[] = $no;
+    }
+    return $out;
+}
+
 /** Pledge number key for comparing: lower-case letters/digits only, leading zeros dropped ("P-007" -> "p7"). */
 function member_fields_pledge_key(string $v): string
 {

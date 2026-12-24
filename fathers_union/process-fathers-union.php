@@ -273,7 +273,7 @@ function fu_build_pdf(array $members, string $statusFilter): string
     // Grand-total footer row
     $rows .= '<tr style="background:#f0ecff;font-weight:700;border-top:2px solid #4a1e8f">
         <td colspan="7" style="text-align:right;padding:5px 6px">Total Subscriptions</td>
-        <td style="text-align:right;padding:5px 6px">' . fu_h(fu_money($totalSub)) . '</td>
+        <td style="text-align:right;padding:5px 6px">' . (can_view_financials() ? fu_h(fu_money($totalSub)) : '') . '</td>
         <td></td>
     </tr>';
 
@@ -304,7 +304,7 @@ function fu_build_pdf(array $members, string $statusFilter): string
   <div class="summary-box"><div class="val">' . $total . '</div><div class="lbl">Total Enrolled</div></div>
   <div class="summary-box"><div class="val" style="color:#15803d">' . $active . '</div><div class="lbl">Active</div></div>
   <div class="summary-box"><div class="val" style="color:#6b7280">' . ($total - $active) . '</div><div class="lbl">Inactive / Suspended</div></div>
-  <div class="summary-box"><div class="val" style="color:#4a1e8f">' . fu_h(fu_money($totalSub)) . '</div><div class="lbl">Total Subscriptions</div></div>
+  ' . (can_view_financials() ? '<div class="summary-box"><div class="val" style="color:#4a1e8f">' . fu_h(fu_money($totalSub)) . '</div><div class="lbl">Total Subscriptions</div></div>' : '') . '
 </div>
 <table>
   <thead>
@@ -510,6 +510,7 @@ try {
                 if (!$stmt->execute()) throw new Exception('Execute failed: ' . $stmt->error);
                 $newId = (int)$conn->insert_id;
                 $stmt->close();
+                finance_log_saved($conn, 'fathers_union', $newId);
                 $sent     = fu_send_confirmation($newId);
                 $inserted++;
                 $lastFuNo = $fuNo;
@@ -567,6 +568,7 @@ try {
             $dup->close();
         }
 
+        $before = finance_row($conn, 'fathers_union', $id);
         $stmt = $conn->prepare(
             "UPDATE fathers_union SET position=?, date_joined=?, subscription=?, status=?, notes=? WHERE id=?"
         );
@@ -574,6 +576,7 @@ try {
         $stmt->bind_param('ssdssi', $position, $dateJoined, $sub, $status, $notes, $id);
         if (!$stmt->execute()) fu_out(['success' => false, 'message' => 'Update failed: ' . $stmt->error]);
         $stmt->close();
+        finance_log_saved($conn, 'fathers_union', $id, $before);
 
         $sent = fu_send_confirmation($id);
         fu_out(array_merge(
@@ -601,6 +604,7 @@ try {
     ------------------------------------------------------- */
     if ($action === 'delete') {
         if ($id <= 0) fu_out(['success' => false, 'message' => 'Invalid record ID.']);
+        finance_log_removed($conn, 'fathers_union', $id);
         $stmt = $conn->prepare("DELETE FROM fathers_union WHERE id=?");
         if (!$stmt) fu_out(['success' => false, 'message' => 'Prepare failed: ' . $conn->error]);
         $stmt->bind_param('i', $id);

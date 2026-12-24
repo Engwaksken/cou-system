@@ -28,7 +28,7 @@ $eventTypes = ['Sunday Service','Revival','Youth Event','Fundraising','AGM','Bur
     <div class="ev-stat-card"><div class="ev-stat-icon"><i class="fas fa-history"></i></div><div><div class="ev-stat-value" id="statPast">0</div><div class="ev-stat-label">Past Events</div></div></div>
     <div class="ev-stat-card"><div class="ev-stat-icon"><i class="fas fa-star"></i></div><div><div class="ev-stat-value" id="statToday">0</div><div class="ev-stat-label">Today</div></div></div>
     <div class="ev-stat-card"><div class="ev-stat-icon"><i class="fas fa-tags"></i></div><div><div class="ev-stat-value" id="statTypes">0</div><div class="ev-stat-label">Event Types</div></div></div>
-    <div class="ev-stat-card"><div class="ev-stat-icon"><i class="fas fa-coins"></i></div><div><div class="ev-stat-value" id="statBudget">0</div><div class="ev-stat-label">Budget UGX</div></div></div>
+    <div class="ev-stat-card church-total"><div class="ev-stat-icon"><i class="fas fa-coins"></i></div><div><div class="ev-stat-value" id="statBudget">0</div><div class="ev-stat-label">Budget UGX</div></div></div>
   </div>
 
   <div class="card">

@@ -20,24 +20,23 @@
   display: flex !important;
   align-items: center;
   min-width: 0;
-  min-height: 76px;
-  gap: 10px !important;
-  padding: 12px !important;
+  min-height: 92px;
+  gap: 14px !important;
+  padding: 16px 18px !important;
   overflow: hidden;
   color: #172033 !important;
   background: #fff !important;
-  border: 1px solid #e5eaf1 !important;
-  border-left: 3px solid var(--primary, #4a1e8f) !important;
-  border-radius: 11px !important;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, .045) !important;
+  border: 0 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 1px 3px rgba(23, 32, 51, .08), 0 6px 18px rgba(23, 32, 51, .05) !important;
   transition: box-shadow .18s ease, transform .18s ease;
 }
 
 :is(.content-area, .content-wrapper) :is(.stat-card, [class*="-stat-card"]:not(.role-stat-card),
   .church-stat, .ce-stat, .fin-kpi, .member-stat-card, .users-stat-card,
   .dept-stat-card, .attendance-view-stat):hover {
-  transform: translateY(-1px);
-  box-shadow: 0 5px 14px rgba(15, 23, 42, .08) !important;
+  transform: translateY(-2px);
+  box-shadow: 0 2px 4px rgba(23, 32, 51, .08), 0 12px 26px rgba(23, 32, 51, .1) !important;
 }
 
 :is(.content-area, .content-wrapper) :is(.stat-icon, .member-stat>span, [class*="-stat-icon"], .church-stat-icon,
@@ -45,14 +44,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 36px;
-  width: 36px;
-  height: 36px;
-  min-width: 36px;
-  border-radius: 9px;
-  color: var(--primary, #4a1e8f) !important;
-  background: rgba(74, 30, 143, .09) !important;
-  font-size: 15px !important;
+  flex: 0 0 46px;
+  width: 46px;
+  height: 46px;
+  min-width: 46px;
+  border-radius: 14px;
+  color: #fff !important;
+  background: linear-gradient(135deg, var(--primary, #4a1e8f), var(--primary-lt, #6b35c7)) !important;
+  font-size: 18px !important;
 }
 
 :is(.content-area, .content-wrapper) :is(.stat-value, .member-stat strong, .stat-number, [class*="-stat-value"],
@@ -62,7 +61,7 @@
   min-width: 0;
   margin: 0 !important;
   color: #172033 !important;
-  font-size: clamp(15px, 1.3vw, 20px) !important;
+  font-size: clamp(18px, 1.7vw, 25px) !important;
   font-weight: 750 !important;
   line-height: 1.15 !important;
   letter-spacing: -.02em;
@@ -75,13 +74,18 @@
   display: block;
   margin: 4px 0 0 !important;
   color: #64748b !important;
-  font-size: 10px !important;
-  font-weight: 650 !important;
-  line-height: 1.3 !important;
-  letter-spacing: .035em;
-  text-transform: uppercase;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1.35 !important;
+  letter-spacing: 0;
+  text-transform: none;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+:is(.content-area, .content-wrapper) :is(.stat-card, .contrib-stat-card, .gs-stat-card):nth-child(even) :is(.stat-icon, [class*="-stat-icon"]) {
+  color: #2b2000 !important;
+  background: linear-gradient(135deg, var(--accent, #d4a017), var(--accent-lt, #f0c040)) !important;
 }
 
 .content-area .dashboard-stat-grid {
@@ -115,5 +119,13 @@
     .activity-stats-grid, .fin-stats-grid, .harvest-stats-grid, .pledge-stats-grid,
     .dashboard-stat-grid) {
     grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+@media (max-width: 560px) {
+  :is(.content-area, .content-wrapper) :is(.stat-card, .member-stat, [class*="-stat-card"]:not(.role-stat-card)) {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 14px !important;
   }
 }

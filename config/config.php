@@ -21,6 +21,7 @@ function requireLogin() {
     }
     enforce_member_read_only();
     enforce_area_access();
+    enforce_finance_access();
 }
 function isAdmin() { return isset($_SESSION['role']) && $_SESSION['role'] === 'admin'; }
 
@@ -52,31 +53,20 @@ function showFlash() {
 }
 
 
+/** The next free number for this year, like TGV-2026-0042: one more than the highest in use. */
 function genNo($prefix) {
     global $conn;
-    $y = date('Y');
-    $r = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) c FROM (
-        SELECT id FROM members WHERE member_no LIKE '$prefix-$y-%'
-        UNION SELECT id FROM youth WHERE youth_no LIKE '$prefix-$y-%'
-        UNION SELECT id FROM baptisms WHERE baptism_no LIKE '$prefix-$y-%'
-        UNION SELECT id FROM contributions WHERE receipt_no LIKE '$prefix-$y-%'
-        UNION SELECT id FROM tithe WHERE receipt_no LIKE '$prefix-$y-%'
-        UNION SELECT id FROM thanksgiving WHERE receipt_no LIKE '$prefix-$y-%'
-        UNION SELECT id FROM offertory WHERE id LIKE '$prefix-$y-%'
-        UNION SELECT id FROM pledges WHERE pledge_no LIKE '$prefix-$y-%'
-        UNION SELECT id FROM fundraising WHERE campaign_no LIKE '$prefix-$y-%'
-        UNION SELECT id FROM fundraising_collections WHERE receipt_no LIKE '$prefix-$y-%'
-        UNION SELECT id FROM birds WHERE bird_no LIKE '$prefix-$y-%'
-        UNION SELECT id FROM bird_allocations WHERE id LIKE '$prefix-$y-%'
-        UNION SELECT id FROM fathers_union WHERE fu_no LIKE '$prefix-$y-%'
-        UNION SELECT id FROM mothers_union WHERE mu_no LIKE '$prefix-$y-%'
-        UNION SELECT id FROM projects WHERE project_no LIKE '$prefix-$y-%'
-        UNION SELECT id FROM events WHERE id LIKE '$prefix-$y-%'
-    ) x"));
-    $seq = ($r['c'] ?? 0) + 1 + rand(0,3);
-    return $prefix . '-' . $y . '-' . str_pad($seq, 4, '0', STR_PAD_LEFT);
+    $start = $prefix . '-' . date('Y') . '-';
+    $highest = 0;
+    foreach (['members' => 'member_no', 'youth' => 'youth_no', 'baptisms' => 'baptism_no', 'contributions' => 'receipt_no', 'tithe' => 'receipt_no',
+        'thanksgiving' => 'receipt_no', 'pledges' => 'pledge_no', 'fundraising' => 'campaign_no', 'fundraising_collections' => 'receipt_no',
+        'fathers_union' => 'fu_no', 'mothers_union' => 'mu_no', 'projects' => 'project_no'] as $table => $column) {
+        if (!access_table_exists($conn, $table)) continue;
+        $r = mysqli_query($conn, "SELECT MAX(CAST(SUBSTRING($column, " . (strlen($start) + 1) . ") AS UNSIGNED)) AS n FROM $table WHERE $column REGEXP '^{$start}[0-9]{1,8}$'");
+        $highest = max($highest, (int)(mysqli_fetch_assoc($r)['n'] ?? 0));
+    }
+    return $start . str_pad((string)($highest + 1), 4, '0', STR_PAD_LEFT);
 }
-
 
 function numRows($sql) {
     global $conn;

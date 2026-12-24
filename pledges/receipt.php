@@ -20,6 +20,8 @@ if ($payment_id <= 0 && $pledge_id > 0) {
 }
 if ($payment_id <= 0) { die('Invalid payment ID. Open receipt from a payment row, not the pledge row.'); }
 
+finance_require_sunday('pledge_payments', 'paid_on', $payment_id, true);
+
 [$typeSelect, $typeJoin] = pledge_purpose_sql($conn);
 $payment = r_one($conn, "SELECT pp.*, p.pledge_no, p.amount_pledged, p.amount_paid, p.pledge_reason, p.due_date, p.status,
         m.full_name AS full_name,

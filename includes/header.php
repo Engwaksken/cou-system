@@ -129,6 +129,8 @@ $pageTitleText = isset($pageTitle) && trim((string)$pageTitle) !== ''
 <?php endif; ?>
 
 <link rel="stylesheet" href="<?= h(BASE_URL . 'assets/css/style.css?v=' . (int) @filemtime(__DIR__ . '/../assets/css/style.css')) ?>">
+<?php if (!can_view_financials()): ?><style>.church-total{display:none!important}</style><?php endif; ?>
+<?php if (is_member_user() || basename(dirname((string)($_SERVER['SCRIPT_NAME'] ?? ''))) === 'member'): ?><link rel="stylesheet" href="<?= h(BASE_URL . 'assets/css/member-ui.css?v=' . (int) @filemtime(__DIR__ . '/../assets/css/member-ui.css')) ?>"><?php endif; ?>
 <link rel="manifest" href="<?= h(BASE_URL . 'manifest.webmanifest') ?>">
 <meta name="theme-color" content="#4a1e8f">
 <meta name="mobile-web-app-capable" content="yes">

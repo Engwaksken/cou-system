@@ -7,7 +7,7 @@ require_once '../church_admin/common.php';
 require_once '../includes/member-content-functions.php';
 require_once '../church_admin/install.php';
 if(!isset($conn)||!($conn instanceof mysqli))die('Database connection not found.');
-ce_require_admin();ce_install($conn);
+ce_require_admin('church_theme.manage');ce_install($conn);
 $departments=ce_departments($conn);$departmentNames=[];foreach($departments as $d)$departmentNames[(int)$d['id']]=(string)$d['name'];
 $rows=ce_query_all($conn,'SELECT * FROM church_annual_themes ORDER BY theme_year DESC');
 $rows=ce_attach_departments($conn,$rows,'church_theme_departments','theme_id',$departmentNames);

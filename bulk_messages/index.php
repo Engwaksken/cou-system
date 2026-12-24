@@ -576,6 +576,14 @@ window.BulkMessagingConfig = {
         });
     }
 
+    // Opened from another page for one zone, e.g. Daily Word Reading.
+    const linkedZone = new URLSearchParams(location.search).get('zone');
+    if (recipientGroup && zoneSelect && linkedZone && [...zoneSelect.options].some(o => o.value === linkedZone)) {
+        recipientGroup.value = 'zone';
+        zoneSelect.value = linkedZone;
+        recipientGroup.dispatchEvent(new Event('change'));
+    }
+
     const departmentSelect = qs('#department_id');
     if (departmentSelect) {
         departmentSelect.addEventListener('change', () => {

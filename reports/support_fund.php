@@ -11,9 +11,7 @@ require_once __DIR__ . '/sunday-income.php';
 
 $role = strtolower(trim((string)($_SESSION['role'] ?? '')));
 if (!in_array($role, ['treasurer', 'admin'], true)) {
-    http_response_code(403);
-    echo '<!doctype html><html><head><meta charset="utf-8"><title>Access denied</title></head><body style="font-family:Arial;padding:40px"><h2>Access denied</h2><p>Only the treasurer can generate the Church Support Fund report.</p><p><a href="' . htmlspecialchars(BASE_URL . 'dashboard.php') . '">Return to dashboard</a></p></body></html>';
-    exit;
+    app_error_page(403, 'Only the treasurer can generate the Church Support Fund report.');
 }
 
 function sf_e($v): string { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }

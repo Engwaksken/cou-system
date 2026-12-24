@@ -1,4 +1,4 @@
-const CACHE_NAME = 'church-cms-shell-v1';
+const CACHE_NAME = 'church-cms-shell-v2';
 const SHELL_ASSETS = [
   '/offline.html',
   '/assets/css/style.css',
@@ -37,4 +37,15 @@ self.addEventListener('fetch', (event) => {
       return response;
     }).catch(() => caches.match(request)));
   }
+});
+
+// Tapping a prayer time alert opens the prayer.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = event.notification.data && event.notification.data.url;
+  if (!url) return;
+  event.waitUntil(self.clients.matchAll({ type: 'window' }).then((windows) => {
+    const open = windows.find((client) => 'navigate' in client);
+    return open ? open.focus().then((client) => client.navigate(url)) : self.clients.openWindow(url);
+  }));
 });

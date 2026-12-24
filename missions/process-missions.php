@@ -139,7 +139,8 @@ try {
     if ($action === 'delete') {
         $id = (int)ms_post('id', 0);
         ms_require_mission($conn, $id);
-        // Team and finance rows go with it (ON DELETE CASCADE).
+        // Team and finance rows go with it (ON DELETE CASCADE); the money entries are kept in the finance log.
+        foreach ($conn->query("SELECT id FROM mission_finance WHERE mission_id=$id")->fetch_all() as [$entryId]) finance_log_removed($conn, 'mission_finance', (int)$entryId);
         $stmt = $conn->prepare("DELETE FROM missions WHERE id=?");
         $stmt->bind_param('i', $id); $stmt->execute(); $stmt->close();
         ms_json(true, 'Mission deleted.');
@@ -179,13 +180,15 @@ try {
         $by = (int)($_SESSION['user_id'] ?? 0) ?: null;
         $stmt = $conn->prepare("INSERT INTO mission_finance (mission_id, entry_type, category, amount, entry_date, description, recorded_by) VALUES (?, ?, ?, ?, ?, ?, ?)");
         $stmt->bind_param('issdssi', $missionId, $type, $category, $amount, $date, $description, $by);
-        $stmt->execute(); $stmt->close();
+        $stmt->execute(); $newId = (int)$stmt->insert_id; $stmt->close();
+        finance_log_saved($conn, 'mission_finance', $newId);
         ms_json(true, $type === 'Income' ? 'Money raised recorded.' : 'Expense recorded.');
     }
 
     if ($action === 'finance_delete') {
         $id = (int)ms_post('id', 0);
         if ($id <= 0) ms_json(false, 'Invalid entry.');
+        finance_log_removed($conn, 'mission_finance', $id);
         $stmt = $conn->prepare("DELETE FROM mission_finance WHERE id=?");
         $stmt->bind_param('i', $id); $stmt->execute(); $stmt->close();
         ms_json(true, 'Entry deleted.');

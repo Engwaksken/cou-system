@@ -14,6 +14,9 @@ if ($year < 2000 || $year > 2100) $year = (int)date('Y');
 $csrfToken = $_SESSION['csrf_token'] ?? $_SESSION['csrf'] ?? '';
 $members = $conn->query("SELECT id, member_no, full_name FROM members ORDER BY full_name");
 $members2 = $conn->query("SELECT id, member_no, full_name FROM members ORDER BY full_name");
+$sundayOnly = finance_scope_date();
+$sundayTotal = $sundayOnly ? t_scalar("SELECT COALESCE(SUM(amount),0) FROM tithe WHERE DATE(tithe_date)='$sundayOnly'") : 0;
+$sundayCount = $sundayOnly ? t_scalar("SELECT COUNT(*) FROM tithe WHERE DATE(tithe_date)='$sundayOnly'") : 0;
 $totalAll = t_scalar("SELECT COALESCE(SUM(amount),0) FROM tithe");
 $totalYear = t_scalar("SELECT COALESCE(SUM(amount),0) FROM tithe WHERE YEAR(tithe_date)=".$year);
 $totalMonth = t_scalar("SELECT COALESCE(SUM(amount),0) FROM tithe WHERE YEAR(tithe_date)=".$year." AND MONTH(tithe_date)=".(int)date('n'));
@@ -35,16 +38,24 @@ include '../includes/sidebar.php';
       <button type="button" class="btn btn-primary" id="btnOpenTithe"><i class="fas fa-plus"></i> Record Tithe</button>
     </div>
 
+    <?= finance_scope_notice() ?>
+    <?php if ($sundayOnly): ?>
+    <div class="stats-grid stats-grid-3">
+      <div class="stat-card"><div class="stat-icon"><i class="fas fa-church"></i></div><div><div class="stat-number">UGX <?= number_format($sundayTotal) ?></div><div class="stat-label">Sunday <?= date('j F Y', strtotime($sundayOnly)) ?></div></div></div>
+      <div class="stat-card"><div class="stat-icon"><i class="fas fa-file-invoice"></i></div><div><div class="stat-number"><?= number_format($sundayCount) ?></div><div class="stat-label">Receipts That Sunday</div></div></div>
+    </div>
+    <?php else: ?>
     <div class="stats-grid stats-grid-3">
       <div class="stat-card"><div class="stat-icon"><i class="fas fa-coins"></i></div><div><div class="stat-number" id="statAll">UGX <?= number_format($totalAll) ?></div><div class="stat-label">Total Tithe</div></div></div>
       <div class="stat-card"><div class="stat-icon"><i class="fas fa-calendar-alt"></i></div><div><div class="stat-number" id="statYear">UGX <?= number_format($totalYear) ?></div><div class="stat-label">Year <?= th($year) ?></div></div></div>
       <div class="stat-card"><div class="stat-icon"><i class="fas fa-calendar-check"></i></div><div><div class="stat-number" id="statMonth">UGX <?= number_format($totalMonth) ?></div><div class="stat-label">This Month</div></div></div>
       <div class="stat-card"><div class="stat-icon"><i class="fas fa-file-invoice"></i></div><div><div class="stat-number" id="statCount"><?= number_format($countYear) ?></div><div class="stat-label">Receipts This Year</div></div></div>
     </div>
+    <?php endif; ?>
 
     <div class="page-toolbar">
         <div class="page-toolbar-search"><i class="fas fa-search"></i><input type="text" id="titheSearch" class="form-control" placeholder="Search member, receipt, method..."></div>
-        <div class="page-toolbar-filters">
+        <div class="page-toolbar-filters"<?= $sundayOnly ? ' hidden style="display:none"' : '' ?>>
         <select id="filterMember" class="form-control">
           <option value="0">All Members</option>
           <?php while ($m = $members ? $members->fetch_assoc() : null): ?>

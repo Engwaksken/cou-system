@@ -148,6 +148,9 @@ if ($dateTo !== '') {
     $types .= 's';
 }
 
+// Finance entries are for top leaders, who read them on Reports > Finance Activity Log.
+if (!can_view_financials()) $where[] = "l.action NOT LIKE 'finance\\_%'";
+
 $whereSql = $where !== []
     ? ' WHERE ' . implode(' AND ', $where)
     : '';
@@ -235,7 +238,7 @@ $actionResult = $conn->query(
     "SELECT DISTINCT action
      FROM activity_logs
      WHERE action IS NOT NULL
-       AND action <> ''
+       AND action <> ''" . (can_view_financials() ? '' : " AND action NOT LIKE 'finance\\_%'") . "
      ORDER BY action ASC"
 );
 

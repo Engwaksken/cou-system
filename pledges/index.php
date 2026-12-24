@@ -72,7 +72,7 @@ include '../includes/sidebar.php';
     <p class="text-muted">Manage pledges, payments, PDF receipts, and reminders.</p>
   </div>
   <div class="d-flex gap-2">
-    <a class="btn btn-outline-primary" href="statistics.php"><i class="fas fa-chart-bar"></i> View All Statistics</a>
+    <?php if (can_view_financials()): ?><a class="btn btn-outline-primary" href="statistics.php"><i class="fas fa-chart-bar"></i> View All Statistics</a><?php endif; ?>
     <button type="button" class="btn btn-outline-primary" id="btnImportPledges"><i class="fas fa-file-import"></i> Import Excel</button>
     <button type="button" class="btn btn-outline-primary" id="btnUploadPaidCsv"><i class="fas fa-file-csv"></i> Upload Paid CSV</button>
     <button type="button" class="btn btn-outline" id="btnSendReminders"><i class="fas fa-bell"></i> Send Reminders</button>
@@ -81,7 +81,8 @@ include '../includes/sidebar.php';
   </div>
 </div>
 
-<div class="stats-grid module-stats-grid">
+<?php $seeTotals = can_view_financials(); ?>
+<div class="stats-grid module-stats-grid"<?= $seeTotals ? '' : ' style="display:none"' ?>>
   <button type="button" class="stat-card stat-card-click" data-detail="total" title="Open the list"><div class="stat-icon"><i class="fas fa-hand-holding-heart"></i></div><div><div class="stat-value" id="stTotal">UGX 0</div><div class="stat-label">Total Pledged</div></div></button>
   <button type="button" class="stat-card success stat-card-click" data-detail="paid" title="Open the list"><div class="stat-icon"><i class="fas fa-coins"></i></div><div><div class="stat-value" id="stPaid">UGX 0</div><div class="stat-label">Total Paid</div></div></button>
   <button type="button" class="stat-card success stat-card-click" data-detail="month" title="Open the list"><div class="stat-icon"><i class="fas fa-calendar-check"></i></div><div><div class="stat-value" id="stThisMonth">UGX 0</div><div class="stat-label">Paid This Month (<?= ph(date('F Y')) ?>)</div></div></button>

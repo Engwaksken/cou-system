@@ -1,5 +1,11 @@
 Options -MultiViews
+ErrorDocument 403 /error.php
+ErrorDocument 404 /error.php
+ErrorDocument 500 /error.php
 RewriteEngine On
+
+# The error page is served as it is, whatever address was asked for.
+RewriteRule ^error\.php$ - [END]
 
 # Never serve the .env file (database login) or other dot-files such as .git.
 RewriteRule (^|/)\.(?!well-known/) - [F,L]

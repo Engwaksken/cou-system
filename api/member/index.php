@@ -11,6 +11,9 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../includes/member-content-functions.php';
+require_once __DIR__ . '/../../includes/fellowship-functions.php';
+require_once __DIR__ . '/../../includes/prayer-reminders.php';
+require_once __DIR__ . '/../../includes/member-login.php';
 require_once __DIR__ . '/_lib.php';
 require_once __DIR__ . '/_auth.php';
 require_once __DIR__ . '/../../includes/member-fields.php';
@@ -44,6 +47,16 @@ try {
         case 'update_profile':  mapi_action_update_profile($conn); break;
         case 'update_photo':    mapi_action_update_photo($conn); break;
         case 'dashboard':       mapi_action_dashboard($conn); break;
+        case 'prayers':         mapi_action_prayers($conn); break;
+        case 'prayer_reminder': mapi_action_prayer_reminder($conn); break;
+        case 'amen':            mapi_action_amen($conn); break;
+        case 'mark_word_read':  mapi_action_mark_word_read($conn); break;
+        case 'daily_word':      mapi_action_daily_word($conn); break;
+        case 'service_summaries': mapi_action_service_summaries($conn); break;
+        case 'grow':            mapi_action_grow($conn); break;
+        case 'fellowship':      mapi_action_fellowship($conn); break;
+        case 'send_fellowship': mapi_action_send_fellowship($conn); break;
+        case 'set_fellowship':  mapi_action_set_fellowship($conn); break;
         case 'giving':          mapi_action_giving($conn); break;
         case 'pledges':         mapi_action_pledges($conn); break;
         case 'announcements':   mapi_action_announcements($conn); break;
@@ -210,8 +223,21 @@ function mapi_action_change_password(mysqli $conn): never
     $new = (string)($input['new_password'] ?? '');
     $confirm = (string)($input['confirm_password'] ?? '');
     $user = mapi_row($conn, 'SELECT password FROM users WHERE id=? LIMIT 1', 'i', [$auth['user_id']]);
-    $errors = mapi_password_errors($current, $new, $confirm, (string)($user['password'] ?? ''));
+    $phoneKey = login_phone_key($auth['user_id']);
+    $needsPhone = login_needs_phone($conn, $auth['user_id'], $current);
+    if ($needsPhone && mapi_str($input, 'phone', 40) === '') {
+        mapi_fail(422, 'Enter the phone number the church has for you. If the app does not ask for it, update the app or create your password on the church website.');
+    }
+    if ($needsPhone && mapi_is_locked($conn, $phoneKey)) mapi_fail(429, 'Too many failed attempts. Please wait ' . MAPI_LOCK_MINUTES . ' minutes and try again.');
+    $errors = mapi_password_errors(login_is_current_password($conn, $auth['user_id'], $current), $new, $confirm, (string)($user['password'] ?? ''));
     if ($errors) mapi_fail(422, implode(' ', $errors));
+    if ($needsPhone) {
+        if (!login_phone_matches($conn, $auth['user_id'], mapi_str($input, 'phone', 40))) {
+            mapi_record_failure($conn, $phoneKey);
+            mapi_fail(422, LOGIN_PHONE_MISMATCH);
+        }
+        mapi_clear_failures($conn, $phoneKey);
+    }
 
     $hash = password_hash($new, PASSWORD_DEFAULT);
     $stmt = $conn->prepare('UPDATE users SET password=? WHERE id=?');
@@ -359,16 +385,12 @@ function mapi_action_notification_settings(mysqli $conn): never
     $prefs = mn_prefs($conn, $auth['member_id']);
     $categories = [];
     foreach (mn_categories() as $key => $c) {
-        $categories[] = ['key' => $key, 'label' => $c['label'], 'description' => $c['description']] + $prefs[$key];
+        $categories[] = ['key' => $key, 'label' => $c['label'], 'description' => $c['description'], 'channels' => $c['channels'] ?? MN_CHANNELS] + $prefs[$key];
     }
-    $contact = mn_contact($conn, $auth['member_id']);
     mapi_ok([
         'categories' => $categories,
-        'channels' => [
-            'push' => ['available' => mn_push_configured(), 'note' => mn_push_configured() ? null : 'Push notifications are not switched on by the church yet.'],
-            'email' => ['available' => $contact['email'] !== '', 'note' => $contact['email'] !== '' ? $contact['email'] : 'Add an email address to your profile to get emails.'],
-            'sms' => ['available' => $contact['phone'] !== '' && mn_sms_configured($conn), 'note' => $contact['phone'] === '' ? 'Add a phone number to your profile to get SMS.' : (mn_sms_configured($conn) ? $contact['phone'] : 'SMS is not switched on by the church yet.')],
-        ],
+        'channels' => mn_channels($conn, $auth['member_id']),
+        'prayer' => pr_ready($conn) ? array_intersect_key(pr_settings($conn, $auth['member_id']), ['popup' => 1, 'times' => 1, 'days' => 1]) : null,
     ]);
 }
 
@@ -377,9 +399,16 @@ function mapi_action_update_notification_settings(mysqli $conn): never
     mapi_require_method('POST');
     $auth = mapi_auth($conn);
     mapi_require_notifications($conn);
-    $settings = mapi_input()['settings'] ?? null;
-    if (!is_array($settings)) mapi_fail(422, 'No settings were sent.');
-    mn_save_prefs($conn, $auth['member_id'], $settings);
+    $input = mapi_input();
+    $settings = $input['settings'] ?? null;
+    $prayer = $input['prayer'] ?? null;
+    if (!is_array($settings) && !is_array($prayer)) mapi_fail(422, 'No settings were sent.');
+    if (is_array($prayer)) {
+        if (!pr_ready($conn)) mapi_fail(503, 'Prayer reminders are not set up yet. Please contact the church office.');
+        $error = pr_save($conn, $auth['member_id'], $prayer['popup'] ?? false, $prayer['times'] ?? null, $prayer['days'] ?? null);
+        if ($error) mapi_fail(422, $error);
+    }
+    if (is_array($settings)) mn_save_prefs($conn, $auth['member_id'], $settings);
     mapi_ok(['message' => 'Your notification settings were saved.']);
 }
 
@@ -404,8 +433,8 @@ function mapi_action_notifications(mysqli $conn): never
 {
     $auth = mapi_auth($conn);
     mapi_require_notifications($conn);
-    $items = mapi_rows($conn, 'SELECT id, category, title, body, created_at, read_at FROM member_notifications
-        WHERE member_id=? ORDER BY id DESC LIMIT 100', 'i', [$auth['member_id']]);
+    $items = mapi_rows($conn, "SELECT id, category, title, body, created_at, read_at FROM member_notifications
+        WHERE member_id=? AND ref_key NOT LIKE 'tithe:%' AND ref_key NOT LIKE 'thanksgiving:%' AND category<>'prayer' ORDER BY id DESC LIMIT 100", 'i', [$auth['member_id']]);
     $unread = 0;
     foreach ($items as &$n) {
         $n['id'] = (int)$n['id'];
@@ -553,10 +582,134 @@ function mapi_action_dashboard(mysqli $conn): never
     mapi_ok([
         'member' => mapi_member_profile($conn, $memberId),
         'verses' => mc_dashboard_verses($conn, 3),
+        'word_reading' => mc_word_reading($conn, $memberId),
+        'word_amen' => mc_word_amen($conn, $memberId),
+        'prayer' => mc_prayer_now($conn),
+        'devotional' => fw_today_devotional($conn, $memberId),
+        'service_summary' => mapi_summaries($conn, $memberId, 1)[0] ?? null,
         'pledges' => $pledges,
-        'announcements' => array_slice(mapi_published_announcements($conn), 0, 3),
-        'programs' => array_slice(mapi_upcoming_programs($conn), 0, 3),
+        'announcements' => array_slice(mapi_published_announcements($conn, $memberId), 0, 3),
+        'programs' => array_slice(mapi_upcoming_programs($conn, $memberId), 0, 3),
     ]);
+}
+
+/** The Word for today and recent verses. */
+function mapi_action_daily_word(mysqli $conn): never
+{
+    $auth = mapi_auth($conn);
+    $verses = mc_dashboard_verses($conn, 31);
+    mapi_ok(['today' => $verses[0] ?? null, 'items' => array_slice($verses, 1), 'reading' => mc_word_reading($conn, $auth['member_id']),
+        'amen' => mc_word_amen($conn, $auth['member_id'])]);
+}
+
+/** The member has read the Word for today. */
+function mapi_action_mark_word_read(mysqli $conn): never
+{
+    mapi_require_method('POST');
+    $auth = mapi_auth($conn);
+    mapi_require_member($auth);
+    if (!mc_mark_word_read($conn, $auth['member_id'])) mapi_fail(503, 'Reading days are not set up yet. Please contact the church office.');
+    mapi_ok(['reading' => mc_word_reading($conn, $auth['member_id'])]);
+}
+
+/** What was taught at recent services. */
+function mapi_action_service_summaries(mysqli $conn): never
+{
+    $auth = mapi_auth($conn);
+    mapi_ok(['items' => mapi_summaries($conn, $auth['member_id'], 50)]);
+}
+
+/** Service summaries with their Amens; `amen` is null until database/member_amens.sql has been run. */
+function mapi_summaries(mysqli $conn, int $memberId, int $limit): array
+{
+    $items = mc_service_summaries($conn, $memberId, $limit);
+    $amens = mc_amens($conn, $memberId, 'summary', array_map(fn($s) => (string)$s['id'], $items));
+    foreach ($items as &$item) $item['amen'] = $amens[(string)$item['id']] ?? null;
+    unset($item);
+    return $items;
+}
+
+/** Devotionals, weekly readings, Bible studies and discipleship lessons (?type=). */
+function mapi_action_grow(mysqli $conn): never
+{
+    $auth = mapi_auth($conn);
+    $type = (string)($_GET['type'] ?? 'devotional');
+    if (!isset(FAITH_TYPES[$type])) mapi_fail(422, 'Unknown kind of lesson.');
+    mapi_ok(['items' => fw_faith_items($conn, $auth['member_id'], $type), 'empty' => FAITH_TYPES[$type]['empty']]);
+}
+
+/** Testimonies or the church's prayer list (?kind=testimony or request), and what this member sent. */
+function mapi_action_fellowship(mysqli $conn): never
+{
+    $auth = mapi_auth($conn);
+    $isTestimony = ($_GET['kind'] ?? 'testimony') === 'testimony';
+    mapi_ok(['items' => $isTestimony ? fw_testimonies($conn, $auth['member_id']) : fw_prayer_list($conn, $auth['member_id']),
+        'mine' => fw_mine($conn, $auth['member_id'], $isTestimony ? 'testimony' : 'request')]);
+}
+
+function mapi_action_send_fellowship(mysqli $conn): never
+{
+    mapi_require_method('POST');
+    $auth = mapi_auth($conn);
+    mapi_require_member($auth);
+    $in = mapi_input();
+    $isTestimony = ($in['kind'] ?? '') === 'testimony';
+    try {
+        fw_send($conn, $auth['member_id'], $isTestimony ? 'testimony' : 'request', (string)($in['title'] ?? ''), (string)($in['body'] ?? ''), !empty($in['show_name']), !empty($in['share']));
+    } catch (mysqli_sql_exception $e) {
+        throw $e;
+    } catch (RuntimeException $e) {
+        mapi_fail(422, $e->getMessage());
+    }
+    mapi_ok(['message' => $isTestimony ? 'Thank you. A church leader will read it before it is shared.' : 'Your request has reached the church leaders. We are praying with you.']);
+}
+
+/** The member withdraws what they sent, or says that a prayer was answered. */
+function mapi_action_set_fellowship(mysqli $conn): never
+{
+    mapi_require_method('POST');
+    $auth = mapi_auth($conn);
+    mapi_require_member($auth);
+    $in = mapi_input();
+    if (!fw_set_mine($conn, $auth['member_id'], ($in['kind'] ?? '') === 'testimony' ? 'testimony' : 'request', (int)($in['id'] ?? 0), (string)($in['status'] ?? ''))) mapi_fail(404, 'That is no longer available.');
+    mapi_ok(['message' => 'Saved.']);
+}
+
+/** The Prayer Guide, with the prayer for this time of day. */
+function mapi_action_prayers(mysqli $conn): never
+{
+    $auth = mapi_auth($conn);
+    $prayers = mc_prayers($conn);
+    $now = mc_prayer_now($conn, $prayers);
+    $amens = mc_amens($conn, $auth['member_id'], 'prayer', array_column($prayers, 'key'));
+    foreach ($prayers as &$prayer) $prayer['amen'] = $amens[$prayer['key']] ?? null;
+    unset($prayer);
+    mapi_ok(['now' => $now['key'], 'items' => $prayers]);
+}
+
+/** Whether it is time to pray (`reminder` is null when the member has no popup). POST answer: done or snooze. */
+function mapi_action_prayer_reminder(mysqli $conn): never
+{
+    $auth = mapi_auth($conn);
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        mapi_require_member($auth);
+        $answer = mapi_input()['answer'] ?? '';
+        if (!in_array($answer, ['done', 'snooze'], true)) mapi_fail(422, 'Unknown answer.');
+        if (pr_ready($conn)) pr_answer($conn, $auth['member_id'], $answer);
+    }
+    mapi_ok(['reminder' => pr_status($conn, $auth['member_id'])]);
+}
+
+/** Says Amen to the Word for today, a prayer or a service summary, or takes it back. */
+function mapi_action_amen(mysqli $conn): never
+{
+    mapi_require_method('POST');
+    $auth = mapi_auth($conn);
+    mapi_require_member($auth);
+    $in = mapi_input();
+    $amen = mc_toggle_amen($conn, $auth['member_id'], (string)($in['type'] ?? ''), (string)($in['key'] ?? ''));
+    if ($amen === null) mapi_fail(404, 'That is no longer available.');
+    mapi_ok(['amen' => $amen]);
 }
 
 /* ------------------------------------------------------------------ giving */
@@ -564,28 +717,23 @@ function mapi_action_dashboard(mysqli $conn): never
 function mapi_action_giving(mysqli $conn): never
 {
     $auth = mapi_auth($conn);
-    // Each giving type mapped to: table, date column, amount column, reference and description columns.
-    $types = [
-        'tithe'         => ['tithe', 'tithe_date', 'amount', 'receipt_no', "CONCAT_WS(' ', 'Tithe', period_month, period_year)"],
-        'thanksgiving'  => ['thanksgiving', 'thanksgiving_date', 'amount', 'receipt_no', 'COALESCE(NULLIF(reason,\'\'), item_description)'],
-        'contributions' => ['contributions', 'contributed_on', 'amount', 'receipt_no', 'notes'],
-    ];
-    $type = (string)($_GET['type'] ?? 'tithe');
-    if (!isset($types[$type])) mapi_fail(422, 'Unknown giving type.');
-    [$table, $date, $amount, $reference, $description] = $types[$type];
-    if (!mapi_table($conn, $table)) mapi_ok(['type' => $type, 'total' => 0, 'items' => []]);
+    mapi_require_member($auth, 'Giving history is for member accounts.');
+    $type = (string)($_GET['type'] ?? 'contributions');
+    // Members follow their pledges, projects and events only; older app versions still ask for these.
+    if (in_array($type, ['tithe', 'thanksgiving', 'offertory', 'good_samaritan'], true)) mapi_fail(403, 'This giving is between you and God, so it is not shown here. See your pledges and contributions instead.');
 
-    $items = mapi_rows($conn, "SELECT id, `$date` AS date, `$amount` AS amount, $reference AS reference,
-            $description AS description, payment_method
-        FROM `$table` WHERE member_id=? ORDER BY `$date` DESC, id DESC LIMIT 500", 'i', [$auth['member_id']]);
-    $total = 0.0;
-    foreach ($items as &$item) {
-        $item['id'] = (int)$item['id'];
-        $item['amount'] = (float)$item['amount'];
-        $total += $item['amount'];
+    // The same records as My Pledges & Support on the website: projects and campaigns, or events.
+    if ($type === 'contributions') {
+        $items = array_map(fn($r) => ['date' => $r['date'], 'amount' => (float)$r['amount'], 'reference' => $r['receipt_no'],
+            'description' => $r['project'], 'payment_method' => $r['payment_method']], mc_project_contributions($conn, $auth['member_id']));
+    } elseif ($type === 'events') {
+        $items = array_map(fn($r) => ['date' => $r['date'], 'amount' => (float)$r['amount_paid'], 'reference' => null,
+            'description' => $r['event'], 'payment_method' => null, 'kind' => $r['type'],
+            'amount_pledged' => $r['amount_pledged'] === '' ? null : (float)$r['amount_pledged']], mc_event_contributions($conn, $auth['member_id']));
+    } else {
+        mapi_fail(422, 'Unknown giving type.');
     }
-    unset($item);
-    mapi_ok(['type' => $type, 'total' => $total, 'items' => $items]);
+    mapi_ok(['type' => $type, 'total' => array_sum(array_column($items, 'amount')), 'items' => $items]);
 }
 
 function mapi_action_pledges(mysqli $conn): never
@@ -619,34 +767,34 @@ function mapi_action_pledges(mysqli $conn): never
 
 /* ------------------------------------------------------------------ church news */
 
-function mapi_published_announcements(mysqli $conn): array
+function mapi_published_announcements(mysqli $conn, int $memberId): array
 {
     if (!mapi_table($conn, 'church_announcements')) return [];
     return mapi_rows($conn, "SELECT id, title, message, priority, COALESCE(publish_from, created_at) AS published_at
         FROM church_announcements
-        WHERE status='Published' AND (publish_from IS NULL OR publish_from<=NOW()) AND (publish_until IS NULL OR publish_until>=NOW())
+        WHERE status='Published' AND (publish_from IS NULL OR publish_from<=NOW()) AND (publish_until IS NULL OR publish_until>=NOW())" . mc_audience_sql($conn, 'church_announcement_departments', 'announcement_id', 'church_announcements.id', $memberId) . "
         ORDER BY FIELD(priority,'Urgent','Important','Normal'), publish_from DESC, id DESC LIMIT 100");
 }
 
-function mapi_upcoming_programs(mysqli $conn): array
+function mapi_upcoming_programs(mysqli $conn, int $memberId): array
 {
     if (!mapi_table($conn, 'church_programs')) return [];
     return mapi_rows($conn, "SELECT id, title, description, program_date, start_time, end_time, venue, program_type, meeting_link, status
         FROM church_programs
-        WHERE program_date>=CURDATE() AND COALESCE(status,'Scheduled')<>'Cancelled'
+        WHERE program_date>=CURDATE() AND COALESCE(status,'Scheduled') NOT IN ('Cancelled','Draft')" . mc_audience_sql($conn, 'church_program_departments', 'program_id', 'church_programs.id', $memberId) . "
         ORDER BY program_date, start_time, id LIMIT 100");
 }
 
 function mapi_action_announcements(mysqli $conn): never
 {
-    mapi_auth($conn);
-    mapi_ok(['items' => mapi_published_announcements($conn)]);
+    $auth = mapi_auth($conn);
+    mapi_ok(['items' => mapi_published_announcements($conn, $auth['member_id'])]);
 }
 
 function mapi_action_programs(mysqli $conn): never
 {
-    mapi_auth($conn);
-    mapi_ok(['items' => mapi_upcoming_programs($conn)]);
+    $auth = mapi_auth($conn);
+    mapi_ok(['items' => mapi_upcoming_programs($conn, $auth['member_id'])]);
 }
 
 /* ------------------------------------------------------------------ worship */

@@ -4,6 +4,7 @@ declare(strict_types=1);
 /*
  * Weekly report for the church warden: one week (Monday to Sunday) of offertory per service with the
  * names of who counted and who witnessed it, the other income, the expenses, and the balance.
+ * Staff who are not top leaders get the latest Sunday's collections only: no other day, expenses or balance.
  */
 require_once '../config/config.php';
 requireLogin();
@@ -43,6 +44,9 @@ $monday = $day->modify('-' . (((int)$day->format('N')) - 1) . ' days');
 $sunday = $monday->modify('+6 days');
 $from = $monday->format('Y-m-d');
 $to = $sunday->format('Y-m-d');
+$sundayOnly = finance_scope_date();
+if ($sundayOnly !== null) $from = $to = $sundayOnly;
+$reportTitle = $sundayOnly !== null ? "Warden's Sunday Report" : "Warden's Weekly Report";
 
 // Offertory per service, with names instead of pledge numbers for counted / witnessed by.
 $offertory = ww_rows($conn, 'offertory', 'SELECT * FROM offertory WHERE service_date BETWEEN ? AND ? ORDER BY service_date, id', $from, $to);
@@ -65,16 +69,17 @@ $income = [
 ];
 $incomeTotal = array_sum($income);
 
-$expenses = ww_rows($conn, 'expenses', 'SELECT expense_date, category, description, paid_to, amount FROM expenses WHERE expense_date BETWEEN ? AND ? ORDER BY expense_date, id', $from, $to);
+$expenses = $sundayOnly !== null ? [] : ww_rows($conn, 'expenses', 'SELECT expense_date, category, description, paid_to, amount FROM expenses WHERE expense_date BETWEEN ? AND ? ORDER BY expense_date, id', $from, $to);
 $expenseTotal = array_sum(array_map(fn($r) => (float)$r['amount'], $expenses));
 
-$sundayRows = sunday_income_rows($conn, $from, $to, true);
+$sundayRows = $sundayOnly !== null ? [] : sunday_income_rows($conn, $from, $to, true);
 $sundayTotal = array_sum(array_column($sundayRows, 'total'));
 
 $preparer = trim((string)($_SESSION['full_name'] ?? $_SESSION['username'] ?? ''));
 $preparer = user_real_name($conn, $preparer, (int)($_SESSION['user_id'] ?? 0)) ?? $preparer;
 $generated = date('d F Y, H:i');
 $weekLabel = $monday->format('D d M') . ' – ' . $sunday->format('D d M Y');
+if ($sundayOnly !== null) $weekLabel = date('l d F Y', strtotime($sundayOnly));
 
 ob_start();
 ?>
@@ -82,7 +87,7 @@ ob_start();
 <html>
 <head>
 <meta charset="UTF-8">
-<title>Warden's Weekly Report</title>
+<title><?= ww_e($reportTitle) ?></title>
 <style>
 body{font-family:DejaVu Sans,Arial,sans-serif;font-size:10px;color:#1f2937;padding:18px}
 h3{margin:0 0 4px;color:#4a1e8f}
@@ -103,13 +108,13 @@ td{padding:5px;border-bottom:1px solid #e5e7eb;vertical-align:top}
 </style>
 </head>
 <body>
-<h3>Warden's Weekly Report</h3>
-<p class="meta">Week: <?= ww_e($weekLabel) ?> &nbsp;|&nbsp; Generated <?= ww_e($generated) ?><?= $preparer !== '' ? ' by ' . ww_e($preparer) : '' ?></p>
+<h3><?= ww_e($reportTitle) ?></h3>
+<p class="meta"><?= $sundayOnly !== null ? '' : 'Week: ' ?><?= ww_e($weekLabel) ?> &nbsp;|&nbsp; Generated <?= ww_e($generated) ?><?= $preparer !== '' ? ' by ' . ww_e($preparer) : '' ?></p>
 
 <h4>1. Offertory by service — counted and witnessed</h4>
 <table>
 <tr><th>Date</th><th>Service</th><th class="r">Envelope</th><th class="r">Loose</th><th class="r">Total</th><th>Counted By</th><th>Witnessed By</th></tr>
-<?php if (!$offertory): ?><tr><td colspan="7" class="muted">No offertory was recorded this week.</td></tr><?php endif; ?>
+<?php if (!$offertory): ?><tr><td colspan="7" class="muted">No offertory was recorded <?= $sundayOnly !== null ? 'on this Sunday' : 'this week' ?>.</td></tr><?php endif; ?>
 <?php foreach ($offertory as $r): ?>
 <tr>
   <td><?= ww_e(date('D d M', strtotime((string)$r['service_date']))) ?></td>
@@ -131,7 +136,7 @@ td{padding:5px;border-bottom:1px solid #e5e7eb;vertical-align:top}
 </tr>
 </table>
 
-<h4>2. Income for the week</h4>
+<h4>2. <?= $sundayOnly !== null ? 'Collections on this Sunday' : 'Income for the week' ?></h4>
 <table>
 <tr><th>Source</th><th class="r">Amount (UGX)</th></tr>
 <?php foreach ($income as $label => $amount): ?>
@@ -140,6 +145,7 @@ td{padding:5px;border-bottom:1px solid #e5e7eb;vertical-align:top}
 <tr class="tot"><td>TOTAL INCOME</td><td class="r"><?= ww_money($incomeTotal) ?></td></tr>
 </table>
 
+<?php if ($sundayOnly === null): ?>
 <h4>3. Sunday income (whole week, Monday to Sunday)</h4>
 <table>
 <tr><th>Sunday</th><?php foreach (sunday_income_sources() as $label): ?><th class="r"><?= ww_e($label) ?></th><?php endforeach; ?><th class="r">Total</th></tr>
@@ -166,6 +172,7 @@ td{padding:5px;border-bottom:1px solid #e5e7eb;vertical-align:top}
 <tr class="<?= $incomeTotal - $expenseTotal < 0 ? 'neg' : 'tot' ?>"><td>Balance for the week</td><td class="r">UGX <?= ww_money($incomeTotal - $expenseTotal) ?></td></tr>
 </table>
 
+<?php endif; ?>
 <table class="sign">
 <tr>
   <td><span>People's Warden</span></td>
@@ -181,10 +188,10 @@ require_once __DIR__ . '/report-branding.php';
 $html = report_brand_html((string)ob_get_clean());
 
 if (isset($_GET['pdf'])) {
-    si_stream_pdf($html, 'Warden_Weekly_Report_' . $monday->format('Ymd') . '.pdf', 'landscape');
+    si_stream_pdf($html, ($sundayOnly !== null ? 'Warden_Sunday_Report_' . date('Ymd', strtotime($sundayOnly)) : 'Warden_Weekly_Report_' . $monday->format('Ymd')) . '.pdf', 'landscape');
 }
 
-$pageTitle = "Warden's Weekly Report";
+$pageTitle = $reportTitle;
 include '../includes/header.php';
 include '../includes/sidebar.php';
 $prev = $monday->modify('-7 days')->format('Y-m-d');
@@ -194,14 +201,14 @@ $next = $monday->modify('+7 days')->format('Y-m-d');
 <?php include '../includes/topbar.php'; ?>
 <div class="content-area">
   <div class="page-header">
-    <h2><i class="fas fa-clipboard-list"></i> Warden's Weekly Report</h2>
+    <h2><i class="fas fa-clipboard-list"></i> <?= ww_e($reportTitle) ?></h2>
     <div>
       <a href="index.php" class="btn btn-secondary mr-1"><i class="fas fa-arrow-left"></i> Reports</a>
       <a href="?week_of=<?= ww_e($from) ?>&pdf=1" class="btn btn-danger"><i class="fas fa-file-pdf"></i> Download PDF</a>
     </div>
   </div>
 
-  <div class="filter-bar mb-3">
+  <?php if ($sundayOnly === null): ?><div class="filter-bar mb-3">
     <form method="get" class="form-inline flex-wrap" style="gap:8px">
       <a class="btn btn-outline-primary btn-sm" href="?week_of=<?= ww_e($prev) ?>"><i class="fas fa-chevron-left"></i> Previous week</a>
       <label class="font-weight-bold" for="wwDay">Any day in the week</label>
@@ -210,7 +217,7 @@ $next = $monday->modify('+7 days')->format('Y-m-d');
       <a class="btn btn-outline-primary btn-sm" href="?week_of=<?= ww_e($next) ?>">Next week <i class="fas fa-chevron-right"></i></a>
       <strong class="text-primary"><?= ww_e($weekLabel) ?></strong>
     </form>
-  </div>
+  </div><?php endif; ?>
 
   <div class="card">
     <div class="card-body p-0">

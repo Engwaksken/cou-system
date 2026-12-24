@@ -7,7 +7,6 @@
  */
 ?>
 <style>
-.mc-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}.mc-tabs a{padding:8px 14px;border:1px solid var(--border,#ddd);border-radius:8px;background:#fff;color:#333;text-decoration:none;font-weight:600}.mc-tabs a.active,.mc-tabs a:hover{background:var(--primary,#4a1e8f);border-color:var(--primary,#4a1e8f);color:#fff}
 .mc-inline-form{display:inline;margin:0}.modal-detail span{white-space:pre-wrap;word-break:break-word}.church-form-help{display:block;color:var(--text-muted,#6b7280);font-size:12px;font-weight:400;margin-top:4px}
 </style>
 <script>

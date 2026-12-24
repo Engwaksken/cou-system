@@ -12,11 +12,11 @@
   --warning:       #ffc107;
   --info:          #17a2b8;
   --text:          #1e1e2d;
-  --text-muted:    #6c757d;
-  --border:        #e4ddf5;
-  --bg:            #f3f2f8;
+  --text-muted:    #505766;
+  --border:        #d6caee;
+  --bg:            #ebe6f6;
   --white:         #ffffff;
-  --shadow-sm:     0 1px 6px rgba(74,30,143,.07);
+  --shadow-sm:     0 1px 3px rgba(51,15,110,.12), 0 6px 18px rgba(51,15,110,.1);
   --shadow:        0 4px 18px rgba(74,30,143,.12);
   --shadow-lg:     0 10px 40px rgba(74,30,143,.18);
   --sidebar-w:     260px;
@@ -42,6 +42,20 @@ body {
   overflow-x: hidden;
   min-height: 100vh;
 }
+/* Background graphics behind every page: sun rays, small crosses, and hills with a church. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    url('../img/bg-rays.svg') top right / min(640px, 90vw) no-repeat,
+    url('../img/bg-hills.svg') bottom center / max(100%, 1100px) auto no-repeat,
+    url('../img/bg-crosses.svg');
+}
+html.a11y-high-contrast body::before { display: none; }
+@media print { body::before { display: none; } }
 a    { text-decoration: none; color: inherit; }
 img  { max-width: 100%; display: block; }
 button, input, select, textarea { font-family: inherit; }
@@ -199,7 +213,6 @@ body.cms-modal-open { overflow: hidden !important; }
   min-height: 100vh;
   min-width: 0;
   transition: margin-left .3s cubic-bezier(.4,0,.2,1);
-  background: var(--bg);
 }
 
 .topbar {

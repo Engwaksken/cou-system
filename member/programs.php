@@ -3,12 +3,14 @@ declare(strict_types=1);
 $pageTitle = 'Church Programs';
 require_once __DIR__ . '/../includes/header.php';
 require_once __DIR__ . '/_helpers.php';
+require_once __DIR__ . '/../includes/member-content-functions.php';
 require_permission('member.programs.view');
 
 $rows = [];
 if (mp_table($conn, 'church_programs')) {
     $programColumns = mp_cols($conn, 'church_programs');
-    $programWhere = in_array('status', $programColumns, true) ? " WHERE status <> 'Cancelled'" : '';
+    $programWhere = in_array('status', $programColumns, true) ? " WHERE status NOT IN ('Cancelled','Draft')" : ' WHERE 1=1';
+    $programWhere .= mc_audience_sql($conn, 'church_program_departments', 'program_id', 'church_programs.id', current_member_id());
     $programOrder = array_values(array_filter(['program_date', 'start_time', 'id'], static fn($column) => in_array($column, $programColumns, true)));
     $rows = mp_rows($conn, 'SELECT * FROM church_programs' . $programWhere . ($programOrder ? ' ORDER BY ' . implode(', ', $programOrder) : ''));
 }

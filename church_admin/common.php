@@ -42,7 +42,8 @@ if (!function_exists('ce_user_id')) {
 }
 
 if (!function_exists('ce_require_admin')) {
-    function ce_require_admin(): void
+    /** Administrators, clergy and the secretary, and anyone given $permission under Users > Permissions. */
+    function ce_require_admin(string $permission = ''): void
     {
         if (ce_user_id() < 1) {
             http_response_code(401);
@@ -62,7 +63,7 @@ if (!function_exists('ce_require_admin')) {
             'secretary',
         ];
 
-        if (!in_array($role, $allowed, true)) {
+        if (!in_array($role, $allowed, true) && ($permission === '' || !current_user_can($permission))) {
             http_response_code(403);
             exit('Access denied.');
         }

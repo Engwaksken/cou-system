@@ -5,7 +5,7 @@ declare(strict_types=1);
  * Login helpers for Rongoro COU.
  *
  * Flow:
- * 1. A user may sign in with either username OR email.
+ * 1. A user may sign in with a username, email, member number or pledge number (includes/member-login.php).
  * 2. Members (users linked to members.user_id) go straight to the dashboard.
  * 3. Non-members must enter a verification code sent to their email.
  * 4. The normal authenticated session is only created after verification.
@@ -17,6 +17,8 @@ if (!function_exists('h')) {
         return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
     }
 }
+
+require_once __DIR__ . '/member-login.php';
 
 /* Load the existing project mail helper when available. */
 $mailHelper = __DIR__ . '/mail-function.php';
@@ -153,7 +155,7 @@ function login_start_authenticated_session(
     $_SESSION['email']     = (string)($user['email'] ?? '');
 
     /* Accounts created with a temporary password must change it before using the system. */
-    unset($_SESSION['must_change_password']);
+    unset($_SESSION['must_change_password'], $_SESSION['confirm_phone']);
     try {
         $flagCol = $conn->query("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'must_change_password'");
         if ($flagCol && $flagCol->num_rows > 0) {
@@ -197,35 +199,39 @@ function login_start_authenticated_session(
 
 function login_find_user(mysqli $conn, string $identity): ?array
 {
-    $stmt = $conn->prepare(
-        "SELECT
-            u.id,
-            u.username,
-            u.email,
-            u.full_name,
-            u.role,
-            u.password,
-            u.status,
-            m.id AS member_id
-         FROM users u
-         LEFT JOIN members m ON m.user_id = u.id
-         WHERE (u.username = ? OR u.email = ?)
-           AND LOWER(TRIM(u.status)) = 'active'
-         LIMIT 1"
-    );
+    return login_candidates($conn, $identity)[0] ?? null;
+}
 
-    if (!$stmt) {
-        return null;
+/* Failed sign-ins are counted together with the app's (database/member_mobile_api.sql). */
+function login_is_locked(mysqli $conn, string $identity): bool
+{
+    if (!login_table_exists($conn, 'member_api_login_attempts')) return false;
+    $since = date('Y-m-d H:i:s', time() - LOGIN_LOCK_MINUTES * 60);
+    $row = login_rows($conn, 'SELECT COALESCE(SUM(identifier=?),0) AS mine, COALESCE(SUM(ip_address=?),0) AS ip FROM member_api_login_attempts WHERE attempted_at>=?',
+        'sss', [login_attempt_key($identity), substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45), $since])[0];
+    return (int)$row['mine'] >= LOGIN_MAX_FAILS || (int)$row['ip'] >= LOGIN_MAX_FAILS_PER_IP;
+}
+
+function login_attempt_key(string $identity): string
+{
+    return mb_substr(mb_strtolower($identity), 0, 80);
+}
+
+function login_record_attempt(mysqli $conn, string $identity, bool $success): void
+{
+    if (!login_table_exists($conn, 'member_api_login_attempts')) return;
+    $key = login_attempt_key($identity);
+    if ($success) {
+        $stmt = $conn->prepare('DELETE FROM member_api_login_attempts WHERE identifier=?');
+        $stmt->bind_param('s', $key);
+    } else {
+        $ip = substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+        $now = date('Y-m-d H:i:s');
+        $stmt = $conn->prepare('INSERT INTO member_api_login_attempts (identifier, ip_address, attempted_at) VALUES (?,?,?)');
+        $stmt->bind_param('sss', $key, $ip, $now);
     }
-
-    $stmt->bind_param('ss', $identity, $identity);
     $stmt->execute();
-
-    $res = $stmt->get_result();
-    $user = $res ? $res->fetch_assoc() : null;
     $stmt->close();
-
-    return $user ?: null;
 }
 
 /**
@@ -406,14 +412,8 @@ HTML;
 function login_is_legacy_member_password(mysqli $conn, int $memberId, string $password): bool
 {
     if ($memberId <= 0 || !str_starts_with($password, 'Change@')) return false;
-    $stmt = $conn->prepare('SELECT member_no FROM members WHERE id = ? LIMIT 1');
-    if (!$stmt) return false;
-    $stmt->bind_param('i', $memberId);
-    $stmt->execute();
-    $memberNo = (string)($stmt->get_result()->fetch_assoc()['member_no'] ?? '');
-    $stmt->close();
-    $base = 'Change@' . preg_replace('/\D+/', '', $memberNo);
-    return in_array($password, [$base, $base . '@1234', $base . '1234'], true);
+    $row = login_rows($conn, 'SELECT member_no FROM members WHERE id=?', 'i', [$memberId])[0] ?? [];
+    return in_array($password, login_legacy_passwords((string)($row['member_no'] ?? '')), true);
 }
 
 function process_login(mysqli $conn, array $post): array
@@ -424,31 +424,34 @@ function process_login(mysqli $conn, array $post): array
     if ($identity === '' || $password === '') {
         return [
             'success' => false,
-            'message' => 'Please enter your username or email and password.',
+            'message' => 'Please enter your member number, pledge number, username or email, and your password.',
         ];
     }
 
     if (strlen($identity) > 190) {
         return [
             'success' => false,
-            'message' => 'Username or email is too long.',
+            'message' => 'The sign-in details are too long.',
         ];
     }
 
-    $user = login_find_user($conn, $identity);
-
-    if (!$user) {
+    if (login_is_locked($conn, $identity)) {
         return [
             'success' => false,
-            'message' => 'User not found or account inactive.',
+            'message' => 'Too many failed attempts. Please wait ' . LOGIN_LOCK_MINUTES . ' minutes and try again.',
         ];
     }
 
-    if (!password_verify($password, (string)$user['password'])) {
-        if (function_exists('activity_log')) {
+    $match = login_match($conn, $identity, $password);
+    $user = $match['user'];
+
+    if (!$user) {
+        login_record_attempt($conn, $identity, false);
+        $known = login_find_user($conn, $identity);
+        if ($known && function_exists('activity_log')) {
             activity_log(
                 $conn,
-                (int)$user['id'],
+                (int)$known['id'],
                 'login_failed',
                 'Login failed because the password was incorrect.',
                 [
@@ -460,9 +463,12 @@ function process_login(mysqli $conn, array $post): array
 
         return [
             'success' => false,
-            'message' => 'Incorrect password.',
+            'message' => $match['message'] ?? 'The sign-in details or password are incorrect.',
         ];
     }
+
+    login_record_attempt($conn, $identity, true);
+    if ($match['default']) login_require_change($conn, (int)$user['id']);
 
     $memberId = (int)($user['member_id'] ?? 0);
 
@@ -491,6 +497,8 @@ function process_login(mysqli $conn, array $post): array
     /* Members keep the existing direct-login behavior. */
     if ($memberId > 0) {
         login_start_authenticated_session($conn, $user, 'password');
+        // The starting password is known to everyone, so change-password.php also asks for the member's phone number.
+        if ($match['default'] && login_needs_phone($conn, (int)$user['id'], $password)) $_SESSION['confirm_phone'] = 1;
 
         return [
             'success' => true,

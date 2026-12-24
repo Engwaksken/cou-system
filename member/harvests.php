@@ -6,14 +6,13 @@ require_once __DIR__ . '/_helpers.php';
 require_permission('member.harvests.view');
 
 $year=max(2000,min(2100,(int)($_GET['year']??date('Y'))));
-$rows=mp_table($conn,'church_harvests')?mp_rows($conn,"SELECT * FROM church_harvests WHERE harvest_year=? ORDER BY FIELD(harvest_type,'General','Zone','Sunday School'),zone_name",'i',[$year]):[];
-$target=array_sum(array_map(fn($r)=>(float)($r['target_amount']??0),$rows));
-$collected=array_sum(array_map(fn($r)=>(float)($r['collected_amount']??0),$rows));
+$rows=mp_table($conn,'church_harvests')?mp_rows($conn,'SELECT * FROM church_harvests WHERE harvest_year=? ORDER BY harvest_date,id','i',[$year]):[];
+// Targets and collections are church finances, which members do not see.
+foreach($rows as &$row)$row['harvest_type']=$row['harvest_category']??$row['harvest_type']??'';
+unset($row);
 $stats=[
- ['label'=>'Harvest Categories','value'=>count($rows),'icon'=>'fa-seedling'],
- ['label'=>'Annual Target','value'=>$target,'money'=>true,'icon'=>'fa-bullseye'],
- ['label'=>'Collected','value'=>$collected,'money'=>true,'icon'=>'fa-coins'],
- ['label'=>'Overall Progress','value'=>$target>0?round(($collected/$target)*100):0,'icon'=>'fa-chart-line']
+ ['label'=>'Harvests','value'=>count($rows),'icon'=>'fa-seedling'],
+ ['label'=>'Open','value'=>count(array_filter($rows,fn($r)=>($r['status']??'')==='Open')),'icon'=>'fa-door-open']
 ];
 
 require_once __DIR__ . '/../includes/sidebar.php';
@@ -23,7 +22,7 @@ require_once __DIR__ . '/../includes/sidebar.php';
 <?php require_once __DIR__ . '/../includes/topbar.php'; ?>
 <div class="content-area member-module-page">
 <div class="member-module-header">
-  <div><h2><i class="fas fa-seedling"></i> Church Harvests</h2><p>View annual general, Sunday School and zone harvest progress.</p></div>
+  <div><h2><i class="fas fa-seedling"></i> Church Harvests</h2><p>View annual general, Sunday School and zone harvests.</p></div>
 </div>
 <div class="stats-grid module-stats-grid">
   <?php foreach ($stats as $stat): ?>
@@ -38,9 +37,9 @@ require_once __DIR__ . '/../includes/sidebar.php';
   <div class="member-module-card-head"><h3><i class="fas fa-seedling"></i> Church Harvests</h3><span class="member-module-count"><?= count($rows) ?> records</span></div>
   <div class="member-module-body">
     <div class="member-module-table-wrap">
-      <table class="member-module-table"><thead><tr><th>#</th><th>Category</th><th>Zone</th><th>Target</th><th>Collected</th><th>Progress</th><th>Date</th><th>Status</th><th>Action</th></tr></thead><tbody>
-      <?php if(!$rows):?><tr><td colspan="9"><div class="member-empty"><i class="fas fa-seedling"></i>No harvest records are available for <?=$year?>.</div></td></tr><?php else:foreach($rows as $i=>$r):$p=$r['target_amount']>0?min(100,round(((float)$r['collected_amount']/(float)$r['target_amount'])*100,1)):0;$record=['category'=>$r['harvest_type']??'','zone'=>$r['zone_name']??'','target'=>'UGX '.mp_money((float)($r['target_amount']??0),0),'collected'=>'UGX '.mp_money((float)($r['collected_amount']??0),0),'progress'=>$p.'%','date'=>mp_date($r['harvest_date']??''),'status'=>$r['status']??'','notes'=>$r['notes']??''];
-?><tr data-member-row data-type="<?=mp_h($r['harvest_type']??'')?>"><td><?=number_format($i+1)?></td><td><span class="member-status"><?=mp_h($r['harvest_type']??'-')?></span></td><td><?=mp_h($r['zone_name']??'-')?></td><td>UGX <?=mp_money((float)($r['target_amount']??0),0)?></td><td>UGX <?=mp_money((float)($r['collected_amount']??0),0)?></td><td><div class="member-progress"><span style="--progress:<?=$p?>%"></span></div><small><?=$p?>%</small></td><td><?=mp_date($r['harvest_date']??'')?></td><td><?=mp_h($r['status']??'-')?></td><td><button class="btn btn-info btn-sm btn-icon" data-member-view="<?=mp_h(json_encode($record))?>" data-title="Harvest Details"><i class="fas fa-eye"></i></button></td></tr><?php endforeach;endif;?>
+      <table class="member-module-table"><thead><tr><th>#</th><th>Category</th><th>Zone</th><th>Date</th><th>Status</th><th>Action</th></tr></thead><tbody>
+      <?php if(!$rows):?><tr><td colspan="6"><div class="member-empty"><i class="fas fa-seedling"></i>No harvest records are available for <?=$year?>.</div></td></tr><?php else:foreach($rows as $i=>$r):$record=['category'=>$r['harvest_type']??'','zone'=>$r['zone_name']??'','date'=>mp_date($r['harvest_date']??''),'status'=>$r['status']??'','notes'=>$r['notes']??''];
+?><tr data-member-row data-type="<?=mp_h($r['harvest_type']??'')?>"><td><?=number_format($i+1)?></td><td><span class="member-status"><?=mp_h($r['harvest_type']??'-')?></span></td><td><?=mp_h($r['zone_name']??'-')?></td><td><?=mp_date($r['harvest_date']??'')?></td><td><?=mp_h($r['status']??'-')?></td><td><button class="btn btn-info btn-sm btn-icon" data-member-view="<?=mp_h(json_encode($record))?>" data-title="Harvest Details"><i class="fas fa-eye"></i></button></td></tr><?php endforeach;endif;?>
       </tbody></table>
     </div>
   </div>

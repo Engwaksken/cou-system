@@ -3,10 +3,11 @@ declare(strict_types=1);
 $pageTitle = 'Church Updates';
 require_once __DIR__ . '/../includes/header.php';
 require_once __DIR__ . '/_helpers.php';
+require_once __DIR__ . '/../includes/member-content-functions.php';
 require_permission('member.announcements.view');
 
 $rows = mp_table($conn,'church_announcements')
- ? mp_rows($conn,"SELECT * FROM church_announcements WHERE status='Published' AND (publish_from IS NULL OR publish_from<=NOW()) AND (publish_until IS NULL OR publish_until>=NOW()) ORDER BY FIELD(priority,'Urgent','Important','Normal'),publish_from DESC,id DESC")
+ ? mp_rows($conn,"SELECT * FROM church_announcements WHERE status='Published' AND (publish_from IS NULL OR publish_from<=NOW()) AND (publish_until IS NULL OR publish_until>=NOW())" . mc_audience_sql($conn, 'church_announcement_departments', 'announcement_id', 'church_announcements.id', current_member_id()) . " ORDER BY FIELD(priority,'Urgent','Important','Normal'),publish_from DESC,id DESC")
  : (mp_table($conn,'announcements') ? mp_rows($conn,"SELECT * FROM announcements ORDER BY id DESC") : []);
 $stats=[
   ['label'=>'Updates','value'=>count($rows),'icon'=>'fa-bullhorn'],

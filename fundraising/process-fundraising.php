@@ -533,6 +533,16 @@ try {
 
     $action = $_SERVER['REQUEST_METHOD'] === 'POST' ? fr_post('action') : fr_get('action', 'list');
 
+    // Staff who are not top leaders see the latest Sunday's collections and no totals over time.
+    $sunday = finance_scope_date();
+    if (str_starts_with($action, 'export_')) {
+        if ($sunday !== null) deny_access('Only church leaders with access to the finances can download this.');
+        finance_log_viewed($conn, 'fundraising/process-fundraising.php');
+    }
+    if (in_array($action, ['get_collection', 'save_collection', 'delete_collection', 'resend_confirmation'], true)) {
+        finance_require_sunday('fundraising_collections', 'collection_date', (int)($action === 'get_collection' ? fr_get('id') : fr_post('id')));
+    }
+
     /* -------------------------------------------------------
        EXPORT: campaigns CSV
     ------------------------------------------------------- */
@@ -586,7 +596,10 @@ try {
                 LEFT JOIN fundraising_collections fc ON fc.campaign_id=f.id
                 GROUP BY f.id
                 ORDER BY COALESCE(f.start_date, f.id) DESC, f.id DESC";
-        fr_json(true, 'Loaded.', ['items' => fr_fetch_all($conn, $sql)]);
+        $items = fr_fetch_all($conn, $sql);
+        if ($sunday !== null) foreach ($items as &$item) unset($item['raised'], $item['donations']);
+        unset($item);
+        fr_json(true, 'Loaded.', ['items' => $items]);
     }
 
     /* -------------------------------------------------------
@@ -594,7 +607,7 @@ try {
     ------------------------------------------------------- */
     if ($action === 'stats') {
         $row    = fr_fetch_one($conn, "SELECT COUNT(*) campaigns, COALESCE(SUM(target_amount),0) target_total, SUM(CASE WHEN status='Active' THEN 1 ELSE 0 END) active_campaigns FROM fundraising");
-        $raised = fr_fetch_one($conn, "SELECT COALESCE(SUM(amount),0) total_raised, COUNT(*) collections FROM fundraising_collections");
+        $raised = $sunday !== null ? [] : fr_fetch_one($conn, "SELECT COALESCE(SUM(amount),0) total_raised, COUNT(*) collections FROM fundraising_collections");
         fr_json(true, 'Loaded.', ['stats' => array_merge($row ?: [], $raised ?: [])]);
     }
 
@@ -614,7 +627,7 @@ try {
         $id   = (int)fr_get('id');
         $item = fr_fetch_one($conn, "SELECT * FROM fundraising WHERE id=?", 'i', [$id]);
         if (!$item) fr_json(false, 'Campaign not found.');
-        $summary = fr_fetch_one($conn, "SELECT COALESCE(SUM(amount),0) raised, COUNT(id) donations FROM fundraising_collections WHERE campaign_id=?", 'i', [$id]);
+        $summary = $sunday !== null ? [] : fr_fetch_one($conn, "SELECT COALESCE(SUM(amount),0) raised, COUNT(id) donations FROM fundraising_collections WHERE campaign_id=?", 'i', [$id]);
         fr_json(true, 'Loaded.', ['item' => array_merge($item, $summary ?: [])]);
     }
 
@@ -626,7 +639,7 @@ try {
         $sql = "SELECT fc.*, m.full_name, m.member_no, m.email, m.phone
                 FROM fundraising_collections fc
                 LEFT JOIN members m ON m.id=fc.member_id
-                WHERE fc.campaign_id=?
+                WHERE fc.campaign_id=?" . ($sunday !== null ? " AND DATE(fc.collection_date)='$sunday'" : '') . "
                 ORDER BY fc.collection_date DESC, fc.id DESC";
         fr_json(true, 'Loaded.', ['items' => fr_fetch_all($conn, $sql, 'i', [$campaign_id])]);
     }
@@ -647,17 +660,20 @@ try {
         $status       = fr_post('status', 'Planning') ?: 'Planning';
 
         if ($id > 0) {
+            $before = finance_row($conn, 'fundraising', $id);
             $stmt = $conn->prepare("UPDATE fundraising SET title=?,description=?,target_amount=?,start_date=?,end_date=NULLIF(?,''),venue=?,organizer=?,status=? WHERE id=?");
             if (!$stmt) throw new Exception($conn->error);
             $stmt->bind_param('ssdsssssi', $title,$description,$target_amount,$start_date,$end_date,$venue,$organizer,$status,$id);
             $stmt->execute(); $stmt->close();
+            finance_log_saved($conn, 'fundraising', $id, $before);
             fr_json(true, 'Campaign updated successfully.');
         } else {
             $campaign_no = fr_gen_no('FND');
             $stmt = $conn->prepare("INSERT INTO fundraising (campaign_no,title,description,target_amount,start_date,end_date,venue,organizer,status) VALUES (?,?,?,?,?,NULLIF(?,''),?,?,?)");
             if (!$stmt) throw new Exception($conn->error);
             $stmt->bind_param('sssdsssss', $campaign_no,$title,$description,$target_amount,$start_date,$end_date,$venue,$organizer,$status);
-            $stmt->execute(); $stmt->close();
+            $stmt->execute(); $newId = (int)$stmt->insert_id; $stmt->close();
+            finance_log_saved($conn, 'fundraising', $newId);
             fr_json(true, 'Campaign created successfully.');
         }
     }
@@ -668,8 +684,14 @@ try {
     if ($action === 'delete_campaign') {
         $id = (int)fr_post('id');
         if ($id <= 0) fr_json(false, 'Invalid campaign.');
-        $stmt = $conn->prepare("DELETE FROM fundraising_collections WHERE campaign_id=?");
-        $stmt->bind_param('i', $id); $stmt->execute(); $stmt->close();
+        // Money already received is never removed with its campaign: the campaign is cancelled instead.
+        if (fr_fetch_one($conn, 'SELECT id FROM fundraising_collections WHERE campaign_id=? LIMIT 1', 'i', [$id])) {
+            $before = finance_row($conn, 'fundraising', $id);
+            $conn->query("UPDATE fundraising SET status='Cancelled' WHERE id=$id");
+            finance_log_saved($conn, 'fundraising', $id, $before);
+            fr_json(true, 'This campaign has collections, so it was cancelled instead of deleted. Its records are kept.');
+        }
+        finance_log_removed($conn, 'fundraising', $id);
         $stmt = $conn->prepare("DELETE FROM fundraising WHERE id=?");
         $stmt->bind_param('i', $id); $stmt->execute(); $stmt->close();
         fr_json(true, 'Campaign deleted successfully.');
@@ -694,10 +716,12 @@ try {
         if ($amount <= 0 && $item_description === '') fr_json(false, 'Enter amount or item description.');
 
         if ($id > 0) {
+            $before = finance_row($conn, 'fundraising_collections', $id);
             $stmt = $conn->prepare("UPDATE fundraising_collections SET campaign_id=?,member_id=?,donor_name=?,amount=?,collection_date=?,payment_method=?,item_description=?,notes=? WHERE id=?");
             if (!$stmt) throw new Exception($conn->error);
             $stmt->bind_param('iisdssssi', $campaign_id,$member_id,$donor_name,$amount,$collection_date,$payment_method,$item_description,$notes,$id);
             $stmt->execute(); $stmt->close();
+            finance_log_saved($conn, 'fundraising_collections', $id, $before);
             $sent = fr_send_payment_confirmation($conn, $id);
             fr_json(true, 'Collection updated successfully.', $sent);
         } else {
@@ -706,6 +730,7 @@ try {
             if (!$stmt) throw new Exception($conn->error);
             $stmt->bind_param('isisdssss', $campaign_id,$receipt_no,$member_id,$donor_name,$amount,$collection_date,$payment_method,$item_description,$notes);
             $stmt->execute(); $new_id = $stmt->insert_id; $stmt->close();
+            finance_log_saved($conn, 'fundraising_collections', (int)$new_id);
             $sent = fr_send_payment_confirmation($conn, (int)$new_id);
             fr_json(true, 'Collection recorded successfully.', array_merge(['id' => $new_id, 'receipt_url' => 'download_receipt.php?id='.$new_id], $sent));
         }
@@ -742,6 +767,7 @@ try {
     if ($action === 'delete_collection') {
         $id = (int)fr_post('id');
         if ($id <= 0) fr_json(false, 'Invalid collection.');
+        finance_log_removed($conn, 'fundraising_collections', $id);
         $stmt = $conn->prepare("DELETE FROM fundraising_collections WHERE id=?");
         $stmt->bind_param('i', $id); $stmt->execute(); $stmt->close();
         fr_json(true, 'Collection deleted successfully.');

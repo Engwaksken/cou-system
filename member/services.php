@@ -8,10 +8,20 @@ require_permission('member.services.view');
 $rows = [];
 if (mp_table($conn, 'church_services')) {
     $serviceColumns = mp_cols($conn, 'church_services');
-    $serviceWhere = in_array('status', $serviceColumns, true) ? " WHERE status <> 'Cancelled'" : '';
+    $serviceWhere = in_array('status', $serviceColumns, true) ? " WHERE status NOT IN ('Cancelled','Draft')" : '';
     $serviceOrder = [];
     foreach (['service_date', 'service_time', 'id'] as $column) if (in_array($column, $serviceColumns, true)) $serviceOrder[] = '`' . $column . '` DESC';
     $rows = mp_rows($conn, 'SELECT * FROM church_services' . $serviceWhere . ($serviceOrder ? ' ORDER BY ' . implode(', ', $serviceOrder) : ''));
+    foreach ($rows as &$row) {
+        // The admin page saves these under newer column names.
+        $row['platform'] = $row['live_platform'] ?? $row['platform'] ?? '';
+        $row['recommendation_message'] = $row['recommendations'] ?? $row['recommendation_message'] ?? '';
+        $recording = trim((string)($row['recording_path'] ?? $row['recording_link'] ?? ''));
+        $row['recording_link'] = $recording !== '' && !preg_match('~^https?://~i', $recording) ? BASE_URL . ltrim($recording, '/') : $recording;
+        if ((int)($row['is_live'] ?? 0) === 1) $row['status'] = 'Live';
+        elseif (($row['status'] ?? '') === 'Published') $row['status'] = (string)$row['service_date'] >= date('Y-m-d') ? 'Upcoming' : 'Completed';
+    }
+    unset($row);
 }
 $stats = [
  ['label'=>'Total Services','value'=>count($rows),'icon'=>'fa-video'],

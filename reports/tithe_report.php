@@ -67,7 +67,7 @@ $memberStmt = $conn->prepare("
     LEFT JOIN members m ON m.id = t.member_id
     WHERE t.tithe_date BETWEEN ? AND ?
     GROUP BY t.member_id, m.full_name, m.member_no
-    ORDER BY total DESC
+    ORDER BY m.full_name IS NULL, m.full_name -- by name: members are never ranked by what they give
 ");
 $memberStmt->bind_param("ss", $from, $to);
 $memberStmt->execute();
