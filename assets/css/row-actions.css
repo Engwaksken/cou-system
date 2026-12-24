@@ -1,0 +1,16 @@
+/* Three-dot menu for table row actions (assets/js/row-actions.js) */
+.row-menu { display: inline-block; }
+.row-menu-toggle { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text, #1f2937); font-size: 17px; cursor: pointer; }
+.row-menu-toggle:hover, .row-menu-toggle:focus-visible, .row-menu-toggle[aria-expanded="true"] { background: var(--primary-fade, #f0ecf8); color: var(--primary, #4a1e8f); }
+.row-menu-list { position: fixed; inset: auto; z-index: 10001; box-sizing: border-box; min-width: 184px; max-width: min(300px, calc(100vw - 16px)); margin: 0; padding: 6px; overflow-y: auto; border: 1px solid var(--border, #e2e0ea); border-radius: 12px; background: var(--white, #fff); color: var(--text, #1f2937); box-shadow: 0 12px 32px rgba(30, 12, 64, .2); text-align: left; }
+.row-menu-list:not(.open) { display: none; }
+.row-menu-list :is(div, form) { display: block; width: auto; margin: 0; padding: 0; border: 0; background: none; }
+.row-menu-list :is(button, a, input[type="submit"]):not([hidden]):not([style*="display:none"]):not([style*="display: none"]) {
+  display: flex !important; align-items: center; justify-content: flex-start; gap: 12px; box-sizing: border-box; width: 100% !important; height: auto !important; min-height: 44px; margin: 0 !important; padding: 9px 12px !important;
+  border: 0 !important; border-radius: 8px !important; background: none !important; box-shadow: none !important; color: var(--text, #1f2937) !important; font: inherit; font-size: 14px !important; font-weight: 500 !important; line-height: 1.35; text-align: left; text-decoration: none; white-space: normal; transform: none !important; cursor: pointer;
+}
+.row-menu-list :is(button, a) > i { flex: 0 0 18px; margin: 0; color: var(--primary, #4a1e8f); font-size: 15px; text-align: center; }
+.row-menu-list :is(button, a, input[type="submit"]):is(:hover, :focus-visible) { background: var(--primary-fade, #f0ecf8) !important; outline: none; }
+.row-menu-list :is(button, a):has(> [class*="fa-trash"]), .row-menu-list [class*="fa-trash"] { color: #b42318 !important; }
+.row-menu-list :disabled { opacity: .5; cursor: not-allowed; }
+@media print { .row-menu { display: none; } }

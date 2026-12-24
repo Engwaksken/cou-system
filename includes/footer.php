@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/modal-forms.css?v=<?= (int) @filemtime(__DIR__ . '/../assets/css/modal-forms.css') ?>">
 <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/content-bulk.css?v=<?= (int) @filemtime(__DIR__ . '/../assets/css/content-bulk.css') ?>">
 <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/bulk-delete.css?v=1">
+<link rel="stylesheet" href="<?= BASE_URL ?>assets/css/row-actions.css?v=<?= (int) @filemtime(__DIR__ . '/../assets/css/row-actions.css') ?>">
 <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/accessibility.css?v=2">
 <div class="accessibility-widget" id="accessibilityWidget">
   <button type="button" class="accessibility-launcher" id="accessibilityToggle" aria-expanded="false" aria-controls="accessibilityPanel" aria-label="Open accessibility options"><i class="fas fa-universal-access" aria-hidden="true"></i><span>Accessibility</span></button>
@@ -37,6 +38,7 @@
     </div>
   </section>
 </div>
+<script src="<?= BASE_URL ?>assets/js/row-actions.js?v=<?= (int) @filemtime(__DIR__ . '/../assets/js/row-actions.js') ?>"></script>
 <script src="<?= BASE_URL ?>assets/js/main.js?v=<?= (int) @filemtime(__DIR__ . '/../assets/js/main.js') ?>"></script>
 <script src="<?= BASE_URL ?>assets/js/accessibility.js?v=3"></script>
 <script src="<?= BASE_URL ?>assets/js/bulk-delete.js?v=1"></script>
