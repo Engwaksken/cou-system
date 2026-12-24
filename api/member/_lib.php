@@ -144,23 +144,31 @@ function mapi_clear_failures(mysqli $conn, string $identifier): void
 /* ------------------------------------------------------------------ members and tokens */
 
 /**
- * Active member account whose membership number matches $identifier. Pledge numbers do not sign in.
+ * Active member account whose member number or pledge number matches $identifier.
  * Returns null when nothing matches, or when the value matches two different members.
  */
 function mapi_find_member_account(mysqli $conn, string $identifier): ?array
 {
+    $pledge = mapi_column($conn, 'members', 'pledge_no') ? 'm.pledge_no=?' : '?=NULL';
     $rows = mapi_rows(
         $conn,
         "SELECT u.id AS user_id, u.password, m.id AS member_id
          FROM members m JOIN users u ON u.id=m.user_id
-         WHERE m.member_no=?
+         WHERE (m.member_no=? OR $pledge)
            AND LOWER(TRIM(COALESCE(u.status,'Active')))='active'
            AND LOWER(TRIM(COALESCE(m.status,'Active')))='active'
          LIMIT 2",
-        's',
-        [$identifier]
+        'ss',
+        [$identifier, $identifier]
     );
     return count($rows) === 1 ? $rows[0] : null;
+}
+
+/** The user's active member record, or 0 when there is none. */
+function mapi_member_id_for_user(mysqli $conn, int $userId): int
+{
+    $row = mapi_row($conn, "SELECT id FROM members WHERE user_id=? AND LOWER(TRIM(COALESCE(status,'Active')))='active' ORDER BY id LIMIT 1", 'i', [$userId]);
+    return (int)($row['id'] ?? 0);
 }
 
 /** Issues a new token and returns it in plain text; only its hash is stored. */
@@ -209,6 +217,10 @@ function mapi_auth(mysqli $conn): array
         [$hash]
     );
     if (!$session) mapi_fail(401, 'Your session has expired. Please sign in again.');
+    // Nothing opens until the member has created their own password.
+    if (!in_array((string)($_GET['action'] ?? ''), ['me', 'change_password', 'logout'], true) && login_must_change($conn, (int)$session['user_id'])) {
+        mapi_fail(403, 'Please create your own password first: open Profile, then Change password.');
+    }
     $id = (int)$session['token_id'];
     $stmt = $conn->prepare('UPDATE member_api_tokens SET last_used_at=NOW() WHERE id=?');
     $stmt->bind_param('i', $id);
@@ -341,4 +353,26 @@ Your $site password reset code is $code. It expires in $minutes minutes. Do not 
 function mapi_require_member(array $auth, string $message = 'This part of the app is for church members.'): void
 {
     if ($auth['member_id'] <= 0) mapi_fail(403, $message);
+}
+
+/** The signed-in login, for the app: name, role and whether a password must be created first. */
+function mapi_account(mysqli $conn, int $userId, int $memberId): array
+{
+    $user = mapi_row($conn, 'SELECT username, full_name, role FROM users WHERE id=? LIMIT 1', 'i', [$userId]) ?? [];
+    return [
+        'user_id' => $userId,
+        'username' => (string)($user['username'] ?? ''),
+        'full_name' => trim((string)($user['full_name'] ?? '')) ?: (string)($user['username'] ?? ''),
+        'role' => trim((string)($user['role'] ?? '')),
+        'is_member' => $memberId > 0,
+        'must_change_password' => login_must_change($conn, $userId),
+    ];
+}
+
+/** The member's profile; only the name until they have confirmed who they are and created their own password. */
+function mapi_profile(mysqli $conn, int $userId, int $memberId): array
+{
+    $profile = mapi_member_profile($conn, $memberId);
+    if (!login_must_change($conn, $userId)) return $profile;
+    return ['full_name' => $profile['full_name'], 'id' => $profile['id']] + array_fill_keys(array_keys($profile), null);
 }
