@@ -35,6 +35,8 @@ function current_user_can(string $permission):bool{
     $sql="SELECT 1 FROM permissions p LEFT JOIN role_permissions rp ON rp.permission_id=p.id AND rp.role=? LEFT JOIN user_permissions up ON up.permission_id=p.id AND up.user_id=? WHERE p.permission_key=? AND COALESCE(up.allowed,rp.allowed,0)=1 LIMIT 1";
     $st=$conn->prepare($sql);if(!$st)return $cache[$key]=false;$st->bind_param('sis',$role,$uid,$permission);$st->execute();$ok=(bool)$st->get_result()->fetch_row();$st->close();return $cache[$key]=$ok;
 }
+/** Administrators have full access; only they may delete users and other people's requests. */
+function is_super_admin():bool{return !empty($_SESSION['user_id'])&&in_array(strtolower(trim((string)($_SESSION['role']??''))),['admin','super_admin'],true);}
 function require_permission(string $permission):void{
     if(current_user_can($permission))return;
     app_error_page(403);

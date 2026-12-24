@@ -214,7 +214,22 @@ function users_role_allowed(mysqli $conn, string $role): bool
         return false;
     }
 
+    // Only an administrator can make someone else an administrator.
+    if (strtolower($role) === 'admin' && !is_super_admin()) {
+        return false;
+    }
+
     return true;
+}
+
+/** Stops staff who manage users, but are not administrators, from changing an administrator's account. */
+function users_protect_admin(mysqli $conn, int $id): void
+{
+    if ($id <= 0 || is_super_admin()) return;
+    $result = $conn->query("SELECT LOWER(TRIM(role)) FROM users WHERE id=$id");
+    if (in_array((string)($result ? ($result->fetch_row()[0] ?? '') : ''), ['admin', 'super_admin'], true)) {
+        users_json(['success' => false, 'message' => 'Only an administrator can change an administrator\'s account.'], 403);
+    }
 }
 
 /*
@@ -424,6 +439,7 @@ if (isset($_GET['users_api'])) {
         }
 
         users_require_csrf();
+        users_protect_admin($conn, (int)($_POST['id'] ?? 0));
 
         if ($action === 'create' || $action === 'update') {
             $id = (int)($_POST['id'] ?? 0);
@@ -655,6 +671,16 @@ if (isset($_GET['users_api'])) {
             users_json(['success' => true, 'message' => 'User deactivated successfully.']);
         }
 
+        if ($action === 'remove') {
+            require_once __DIR__ . '/../includes/user-delete.php';
+            try {
+                $name = user_delete($conn, (int)($_POST['id'] ?? 0), users_current_id());
+            } catch (InvalidArgumentException $reason) {
+                users_json(['success' => false, 'message' => $reason->getMessage()], 422);
+            }
+            users_json(['success' => true, 'message' => $name . ' was deleted. If they are a church member, their member record was kept.']);
+        }
+
         if ($action === 'bulk_update') {
             $ids = array_values(array_unique(array_filter(
                 array_map('intval', (array)($_POST['ids'] ?? [])),
@@ -669,11 +695,31 @@ if (isset($_GET['users_api'])) {
             if (count($ids) > 500) {
                 users_json(['success' => false, 'message' => 'Select at most 500 users at a time.'], 422);
             }
-            if (!in_array($operation, ['activate', 'deactivate', 'set_role'], true)) {
+            if (!in_array($operation, ['activate', 'deactivate', 'set_role', 'remove'], true)) {
                 users_json(['success' => false, 'message' => 'Choose what to do with the selected users.'], 422);
             }
             if ($operation === 'set_role' && !users_role_allowed($conn, $role)) {
                 users_json(['success' => false, 'message' => 'Select a valid role.'], 422);
+            }
+
+            if ($operation === 'remove') {
+                require_once __DIR__ . '/../includes/user-delete.php';
+                if (!is_super_admin()) {
+                    users_json(['success' => false, 'message' => 'Only an administrator can delete users.'], 403);
+                }
+                $deleted = 0;
+                $kept = [];
+                foreach ($ids as $id) {
+                    try {
+                        user_delete($conn, $id, users_current_id());
+                        $deleted++;
+                    } catch (InvalidArgumentException $reason) {
+                        $kept[] = $reason->getMessage();
+                    }
+                }
+                $message = $deleted . ($deleted === 1 ? ' user' : ' users') . ' deleted. Member records were kept.';
+                if ($kept) $message .= ' Not deleted: ' . count($kept) . '. ' . implode(' ', array_slice($kept, 0, 3));
+                users_json(['success' => $deleted > 0, 'message' => $message, 'changed' => $deleted], $deleted > 0 ? 200 : 422);
             }
 
             $placeholders = implode(',', array_fill(0, count($ids), '?'));
@@ -712,7 +758,8 @@ if (isset($_GET['users_api'])) {
                     $skippedSelf = true;
                     continue;
                 }
-                if (!$isSuperAdmin && strtolower(trim((string)$target['role'])) === 'super_admin') {
+                $targetRole = strtolower(trim((string)$target['role']));
+                if ((!$isSuperAdmin && $targetRole === 'super_admin') || (!is_super_admin() && $targetRole === 'admin')) {
                     $skippedSuper++;
                     continue;
                 }
@@ -750,7 +797,7 @@ if (isset($_GET['users_api'])) {
                 $message .= ' Your own account was skipped.';
             }
             if ($skippedSuper > 0) {
-                $message .= ' ' . $skippedSuper . ' Super Administrator account(s) were skipped.';
+                $message .= ' ' . $skippedSuper . ' administrator account(s) were skipped.';
             }
 
             users_json(['success' => true, 'message' => $message, 'changed' => $changed]);
@@ -767,6 +814,8 @@ if (isset($_GET['users_api'])) {
 $pageTitle = 'Manage Users';
 $csrfToken = (string)$_SESSION['csrf_token'];
 $roleOptions = users_existing_roles($conn);
+
+if (!is_super_admin()) unset($roleOptions['admin']);
 
 // Do not expose the Super Administrator role to non-super-admin users.
 if (users_current_role() !== 'super_admin') {
@@ -890,6 +939,7 @@ include __DIR__ . '/../includes/sidebar.php';
                 <span class="bulk-count" id="bulkCount">0 selected</span>
                 <button type="button" class="btn btn-sm btn-success" data-bulk="activate"><i class="fas fa-user-check"></i> Activate</button>
                 <button type="button" class="btn btn-sm btn-danger" data-bulk="deactivate"><i class="fas fa-user-slash"></i> Deactivate</button>
+                <?php if (is_super_admin()): ?><button type="button" class="btn btn-sm btn-danger" data-bulk="remove"><i class="fas fa-trash"></i> Delete</button><?php endif; ?>
                 <div class="bulk-role">
                     <select id="bulkRole" class="form-control" aria-label="New role for selected users">
                         <option value="">Change role to...</option>
@@ -1169,6 +1219,9 @@ include __DIR__ . '/../includes/sidebar.php';
         `).join('');
     }
 
+    const canRemove = <?= json_encode(is_super_admin()) ?>;
+    const currentUserId = <?= users_current_id() ?>;
+
     function updateSelection() {
         body.querySelectorAll('[data-select]').forEach(box => {
             box.checked = selected.has(Number(box.dataset.select));
@@ -1214,6 +1267,7 @@ include __DIR__ . '/../includes/sidebar.php';
                             <button class="btn btn-sm btn-primary" type="button" data-edit="${user.id}" title="Edit user"><i class="fas fa-edit"></i></button>
                             <button class="btn btn-sm btn-warning" type="button" data-reset="${user.id}" title="Reset password"><i class="fas fa-key"></i></button>
                             ${status === 'Active' ? `<button class="btn btn-sm btn-danger" type="button" data-delete="${user.id}" title="Deactivate user"><i class="fas fa-user-slash"></i></button>` : ''}
+                            ${canRemove && Number(user.id) !== currentUserId ? `<button class="btn btn-sm btn-danger" type="button" data-remove="${user.id}" title="Delete user"><i class="fas fa-trash"></i></button>` : ''}
                         </div>
                     </td>
                 </tr>`;
@@ -1373,6 +1427,7 @@ include __DIR__ . '/../includes/sidebar.php';
         const edit = event.target.closest('[data-edit]');
         const reset = event.target.closest('[data-reset]');
         const deactivate = event.target.closest('[data-delete]');
+        const remove = event.target.closest('[data-remove]');
 
         try {
             if (edit) {
@@ -1389,6 +1444,22 @@ include __DIR__ . '/../includes/sidebar.php';
                 $('#passwordUserName').textContent = user.full_name || user.username || 'this user';
                 clearAlert($('#passwordAlert'));
                 openModal('#passwordModal');
+                return;
+            }
+
+            if (remove) {
+                const id = Number(remove.dataset.remove);
+                const user = users.find(item => Number(item.id) === id);
+                if (!user) return;
+                if (!window.confirm(`Delete the account of ${user.full_name || user.username} for good? They will not be able to sign in, and this cannot be undone. A church member's own record is kept.`)) return;
+
+                const formData = new FormData();
+                formData.set('csrf_token', <?= json_encode($csrfToken) ?>);
+                formData.set('id', String(id));
+
+                const data = await api('remove', {method: 'POST', body: formData});
+                alertBox($('#pageAlert'), data.message, 'success');
+                await loadUsers();
                 return;
             }
 
@@ -1447,6 +1518,7 @@ include __DIR__ . '/../includes/sidebar.php';
         const question = {
             activate: `Activate ${who}?`,
             deactivate: `Deactivate ${who}? They will not be able to sign in.`,
+            remove: `Delete ${who} for good? This cannot be undone. Member records are kept.`,
             set_role: `Change the role of ${who} to ${$('#bulkRole').selectedOptions[0].textContent.trim()}?`,
         }[operation];
         if (!window.confirm(question)) return;

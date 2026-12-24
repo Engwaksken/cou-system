@@ -94,7 +94,7 @@ $secondsRemaining = max(0, $expiresAt - time());
 <link rel="shortcut icon" href="<?= h($site['favicon_url']) ?>">
 <?php endif; ?>
 
-<link rel="stylesheet" href="<?= h(BASE_URL . 'assets/css/style.css') ?>">
+<link rel="stylesheet" href="<?= h(BASE_URL . 'assets/css/style.css?v=' . (int) @filemtime(__DIR__ . '/assets/css/style.css')) ?>">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
 <style>

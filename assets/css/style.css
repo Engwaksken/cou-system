@@ -1208,9 +1208,9 @@ textarea.form-control { resize: vertical; min-height: 88px; }
 .login-box .subtitle { font-size: 12px; color: var(--text-muted); margin: 4px 0 26px; }
 .login-box .form-group { margin-bottom: 16px; text-align: left; }
 .btn-login {
-  width: 100%; padding: 13px;
+  width: 100%; padding: 9px;
   background: var(--primary); color: #fff; border: none;
-  border-radius: var(--radius-sm); font-size: 15px; font-weight: 700;
+  border-radius: var(--radius-sm); font-size: 14px; font-weight: 700;
   cursor: pointer; transition: background .2s; margin-top: 8px;
 }
 .btn-login:hover { background: var(--primary-dk); }

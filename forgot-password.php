@@ -42,7 +42,7 @@ $csrfToken = login_csrf_token();
 <link rel="shortcut icon" href="<?= h($site['favicon_url']) ?>">
 <?php endif; ?>
 
-<link rel="stylesheet" href="<?= h(BASE_URL . 'assets/css/style.css') ?>">
+<link rel="stylesheet" href="<?= h(BASE_URL . 'assets/css/style.css?v=' . (int) @filemtime(__DIR__ . '/assets/css/style.css')) ?>">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <style>
 .auth-title { margin: 0 0 6px; font-size: 20px; font-weight: 800; color: var(--primary); }
