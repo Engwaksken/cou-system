@@ -57,12 +57,14 @@ $rows = $stmt->get_result();
 /* ========================
    SUMMARY STATS
 ======================== */
+// Cancelled pledges are not owed, so they only count when the Cancelled status is chosen.
+$statsWhere = $where . ($status === '' ? " AND COALESCE(p.status,'')<>'Cancelled'" : '');
 $statsStmt = $conn->prepare("
     SELECT 
         COALESCE(SUM(p.amount_pledged),0) AS total_pledged,
         COALESCE(SUM(p.amount_paid),0) AS total_paid
     FROM pledges p
-    WHERE $where
+    WHERE $statsWhere
 ");
 $statsStmt->bind_param("ss", $from, $to);
 $statsStmt->execute();
@@ -103,6 +105,7 @@ td{padding:4px;border-bottom:1px solid #eee}
 .pending td{background:#fff9c4}
 .overdue td{background:#ffd7d7}
 .fulfilled td{background:#d4edda}
+.cancelled td{background:#eee;color:#666}
 </style>
 </head>
 <body>
@@ -135,6 +138,11 @@ td{padding:4px;border-bottom:1px solid #eee}
 <td>Fulfilled: <?= (int)$counts['Fulfilled'] ?></td>
 <td>Overdue: <?= (int)$counts['Overdue'] ?></td>
 </tr>
+<?php if ((int)$counts['Cancelled'] > 0): ?>
+<tr class="sec">
+<td colspan="2">Cancelled: <?= (int)$counts['Cancelled'] ?> (not included in the totals)</td>
+</tr>
+<?php endif; ?>
 <?php endif; ?>
 </table>
 
@@ -154,7 +162,7 @@ td{padding:4px;border-bottom:1px solid #eee}
     $bal = $r['amount_pledged'] - $r['amount_paid'];
     $overdue = (in_array($r['status'], ['Pending', 'Partial'], true) && $r['due_date'] && $r['due_date'] < date('Y-m-d'));
 
-    $cls = $r['status'] == 'Fulfilled' ? 'fulfilled' : ($overdue ? 'overdue' : 'pending');
+    $cls = $r['status'] == 'Cancelled' ? 'cancelled' : ($r['status'] == 'Fulfilled' ? 'fulfilled' : ($overdue ? 'overdue' : 'pending'));
 ?>
 <tr class="<?= $cls ?>">
 <td><?= e($r['pledge_no']) ?></td>
