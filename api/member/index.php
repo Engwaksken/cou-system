@@ -13,6 +13,7 @@ require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../includes/member-content-functions.php';
 require_once __DIR__ . '/../../includes/fellowship-functions.php';
 require_once __DIR__ . '/../../includes/prayer-reminders.php';
+require_once __DIR__ . '/../../includes/notebook-functions.php';
 require_once __DIR__ . '/../../includes/member-login.php';
 require_once __DIR__ . '/_lib.php';
 require_once __DIR__ . '/_auth.php';
@@ -50,6 +51,10 @@ try {
         case 'prayers':         mapi_action_prayers($conn); break;
         case 'prayer_reminder': mapi_action_prayer_reminder($conn); break;
         case 'amen':            mapi_action_amen($conn); break;
+        case 'notes':           mapi_action_notes($conn); break;
+        case 'save_note':       mapi_action_save_note($conn); break;
+        case 'pin_note':        mapi_action_pin_note($conn); break;
+        case 'delete_note':     mapi_action_delete_note($conn); break;
         case 'mark_word_read':  mapi_action_mark_word_read($conn); break;
         case 'daily_word':      mapi_action_daily_word($conn); break;
         case 'service_summaries': mapi_action_service_summaries($conn); break;
@@ -718,6 +723,53 @@ function mapi_action_amen(mysqli $conn): never
     $amen = mc_toggle_amen($conn, $auth['member_id'], (string)($in['type'] ?? ''), (string)($in['key'] ?? ''));
     if ($amen === null) mapi_fail(404, 'That is no longer available.');
     mapi_ok(['amen' => $amen]);
+}
+
+/* ------------------------------------------------------------------ notes */
+
+/** The signed-in member, for their private notes. */
+function mapi_notes_member(mysqli $conn, string $method = 'POST'): int
+{
+    mapi_require_method($method);
+    $auth = mapi_auth($conn);
+    mapi_require_member($auth);
+    nb_install($conn);
+    return $auth['member_id'];
+}
+
+/** `can_pin` is false until database/notes_and_word_reading.sql has been run. */
+function mapi_action_notes(mysqli $conn): never
+{
+    $memberId = mapi_notes_member($conn, 'GET');
+    mapi_ok(['items' => nb_notes($conn, $memberId), 'can_pin' => nb_has_colors($conn), 'today' => church_now()->format('Y-m-d')]);
+}
+
+/** Adds a note, or changes one when `id` is sent. */
+function mapi_action_save_note(mysqli $conn): never
+{
+    $memberId = mapi_notes_member($conn);
+    $in = mapi_input();
+    $text = static fn(string $key): string => is_scalar($in[$key] ?? '') ? (string)($in[$key] ?? '') : '';
+    try {
+        $id = nb_save($conn, $memberId, (int)$text('id'), $text('title'), $text('text'), $text('date') ?: church_now()->format('Y-m-d'), $text('color'));
+    } catch (InvalidArgumentException $e) {
+        mapi_fail(422, $e->getMessage());
+    }
+    mapi_ok(['id' => $id, 'message' => 'Note saved.']);
+}
+
+function mapi_action_pin_note(mysqli $conn): never
+{
+    $memberId = mapi_notes_member($conn);
+    if (!nb_toggle_pin($conn, $memberId, (int)(mapi_input()['id'] ?? 0))) mapi_fail(404, 'Note was not found.');
+    mapi_ok();
+}
+
+function mapi_action_delete_note(mysqli $conn): never
+{
+    $memberId = mapi_notes_member($conn);
+    if (!nb_delete($conn, $memberId, (int)(mapi_input()['id'] ?? 0))) mapi_fail(404, 'Note was not found.');
+    mapi_ok(['message' => 'Note deleted.']);
 }
 
 /* ------------------------------------------------------------------ giving */

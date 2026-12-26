@@ -41,10 +41,21 @@ function member_amen_button(string $type, string $key, ?array $amen, string $cla
     <?php
 }
 
-/** Share: the phone's own share sheet when the browser has one, otherwise WhatsApp. */
+/** Share: opens the choices in assets/js/member-ui.js (WhatsApp, Telegram, SMS, email, copy, other apps); without scripts, WhatsApp. */
 function member_share_button(string $text, string $class = 'mf-action'): void
 {
     ?><a class="<?= mf_e($class) ?>" href="https://wa.me/?text=<?= rawurlencode($text) ?>" data-share="<?= mf_e($text) ?>" target="_blank" rel="noopener"><i class="fas fa-share-nodes" aria-hidden="true"></i> <span>Share</span></a><?php
+}
+
+/** Address that opens a new note, with a title already filled in. */
+function member_note_url(string $title): string
+{
+    return BASE_URL . 'member/notebook.php?' . http_build_query(['new' => 1, 'title' => mb_strimwidth($title, 0, 180, '…')]);
+}
+
+function member_note_button(string $title, string $class = 'mf-action', string $label = 'Note'): void
+{
+    ?><a class="<?= mf_e($class) ?>" href="<?= mf_e(member_note_url($title)) ?>"><i class="fas fa-pen" aria-hidden="true"></i> <span><?= mf_e($label) ?></span></a><?php
 }
 
 /** Lines of text as a list, without the numbers or bullets they were typed with. */
@@ -54,9 +65,9 @@ function member_lines(string $text): array
 }
 
 /** Reflection questions, with a link to write the answers in the notebook, and prayer points. */
-function member_reflect(string $questions, string $prayer): void
+function member_reflect(string $questions, string $prayer, string $title): void
 {
-    if (trim($questions) !== ''): ?><div class="mf-reflect"><strong><i class="fas fa-circle-question" aria-hidden="true"></i> Think about it</strong><ol><?php foreach (member_lines($questions) as $line): ?><li><?= mf_e($line) ?></li><?php endforeach; ?></ol><a href="<?= mf_e(BASE_URL . 'member/notebook.php') ?>">Write my answers</a></div><?php endif;
+    if (trim($questions) !== ''): ?><div class="mf-reflect"><strong><i class="fas fa-circle-question" aria-hidden="true"></i> Think about it</strong><ol><?php foreach (member_lines($questions) as $line): ?><li><?= mf_e($line) ?></li><?php endforeach; ?></ol><a href="<?= mf_e(member_note_url($title)) ?>">Write my answers</a></div><?php endif;
     if (trim($prayer) !== ''): ?><div class="mf-reflect"><strong><i class="fas fa-hands-praying" aria-hidden="true"></i> Pray</strong><ul><?php foreach (member_lines($prayer) as $line): ?><li><?= mf_e($line) ?></li><?php endforeach; ?></ul></div><?php endif;
 }
 
@@ -72,9 +83,8 @@ function member_faith_post(array $item): void
         <h3><?= mf_e($item['title']) ?></h3>
         <?php if ($item['reference'] !== ''): ?><p class="mf-readings"><i class="fas fa-book-bible" aria-hidden="true"></i> <?= mf_e($item['reference']) ?></p><?php endif; ?>
         <div class="mf-text" data-clamp><?= nl2br(mf_e($item['body'])) ?></div>
-        <?php member_reflect($item['questions'], $item['prayer_point']); ?>
-        <footer><?php member_amen_button('faith', (string)$item['id'], $item['amen']); member_share_button($item['title'] . "\n" . ($item['reference'] !== '' ? $item['reference'] . "\n" : '') . "\n" . $item['body']); ?>
-            <a class="mf-action" href="<?= mf_e(BASE_URL . 'member/notebook.php') ?>"><i class="fas fa-pen" aria-hidden="true"></i> <span>Note</span></a></footer>
+        <?php member_reflect($item['questions'], $item['prayer_point'], $item['title']); ?>
+        <footer><?php member_amen_button('faith', (string)$item['id'], $item['amen']); member_share_button($item['title'] . "\n" . ($item['reference'] !== '' ? $item['reference'] . "\n" : '') . "\n" . $item['body']); member_note_button($item['title']); ?></footer>
     </article>
     <?php
 }
@@ -98,10 +108,9 @@ function member_service_post(array $s, ?array $amen): void
         <?php if ($s['lessons'] !== ''): ?><div class="mf-text" data-clamp><?= nl2br(mf_e($s['lessons'])) ?></div><?php endif; ?>
         <?php if ($s['memory_verse'] !== ''): ?><blockquote class="mf-memory"><strong><i class="fas fa-book-bible" aria-hidden="true"></i> Memory verse</strong><p><?= nl2br(mf_e($s['memory_verse'])) ?></p></blockquote><?php endif; ?>
         <?php if ($s['recommendations'] !== ''): ?><div class="mf-live"><strong><i class="fas fa-seedling" aria-hidden="true"></i> Live it this week</strong><p><?= nl2br(mf_e($s['recommendations'])) ?></p></div><?php endif; ?>
-        <?php member_reflect($s['questions'], $s['prayer_points']); ?>
+        <?php member_reflect($s['questions'], $s['prayer_points'], $title); ?>
         <footer>
-            <?php member_amen_button('summary', (string)$s['id'], $amen); member_share_button($share); ?>
-            <a class="mf-action" href="<?= mf_e(BASE_URL . 'member/notebook.php') ?>"><i class="fas fa-pen" aria-hidden="true"></i> <span>Note</span></a>
+            <?php member_amen_button('summary', (string)$s['id'], $amen); member_share_button($share); member_note_button($title); ?>
             <?php if ($s['recording_url'] !== ''): ?><a class="mf-action" href="<?= mf_e($s['recording_url']) ?>" target="_blank" rel="noopener"><i class="fas fa-circle-play" aria-hidden="true"></i> <span>Watch</span></a><?php endif; ?>
         </footer>
     </article>
@@ -112,7 +121,7 @@ function member_service_post(array $s, ?array $amen): void
 function member_tab_bar(): void
 {
     $page = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
-    $tabs = [['dashboard.php', 'fa-house', 'Home'], ['member/daily-word.php', 'fa-book-bible', 'Word'], ['member/prayers.php', 'fa-hands-praying', 'Pray'], ['member/service-summary.php', 'fa-church', 'Services']];
+    $tabs = [['dashboard.php', 'fa-house', 'Home'], ['member/daily-word.php', 'fa-book-bible', 'Word'], ['member/prayers.php', 'fa-hands-praying', 'Pray'], ['member/service-summary.php', 'fa-church', 'Services'], ['member/notebook.php', 'fa-pen', 'Notes']];
     ?>
     <nav class="mf-tabbar" aria-label="Main pages">
         <?php foreach ($tabs as [$url, $icon, $label]): $here = basename($url) === $page; ?>

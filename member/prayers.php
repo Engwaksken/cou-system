@@ -22,6 +22,7 @@ $shareText = static fn(array $p): string => $p['title'] . "\n\n" . $p['text'] . 
     <h2><?= mf_e($now['title']) ?></h2>
     <p><?= mf_e(mb_strimwidth(preg_replace('/\s+/', ' ', $now['text']), 0, 150, '…')) ?></p>
     <button type="button" class="mp-start" data-pray="<?= mf_e($now['key']) ?>"><i class="fas fa-hands-praying" aria-hidden="true"></i> Pray now</button>
+    <a class="mh-times" href="<?= mf_e(BASE_URL . 'member/notifications.php') ?>"><i class="fas fa-bell" aria-hidden="true"></i> My prayer times</a>
 </section>
 
 <div class="mf-chips" role="group" aria-label="Show prayers for">
@@ -38,8 +39,8 @@ $shareText = static fn(array $p): string => $p['title'] . "\n\n" . $p['text'] . 
             <strong><?= mf_e($p['title']) ?></strong>
             <span class="mp-preview"><?= mf_e(preg_replace('/\s+/', ' ', $p['text'])) ?></span>
         </button>
-        <footer><?php member_amen_button('prayer', $p['key'], $amens[$p['key']] ?? null); member_share_button($shareText($p)); ?></footer>
-        <template data-prayer="<?= mf_e($p['key']) ?>"><small><?= mf_e($p['category']) ?></small><h2><?= mf_e($p['title']) ?></h2><div class="mp-words"><?= nl2br(mf_e($p['text'])) ?></div><?php if ($p['reference'] !== ''): ?><p class="mp-ref"><i class="fas fa-book-bible" aria-hidden="true"></i> <?= mf_e($p['reference']) ?></p><?php endif; ?></template>
+        <footer><?php member_amen_button('prayer', $p['key'], $amens[$p['key']] ?? null); member_share_button($shareText($p)); member_note_button($p['title']); ?></footer>
+        <template data-prayer="<?= mf_e($p['key']) ?>"><small><?= mf_e($p['category']) ?></small><h2><?= mf_e($p['title']) ?></h2><div class="mp-words"><?= nl2br(mf_e($p['text'])) ?></div><?php if ($p['reference'] !== ''): ?><p class="mp-ref"><i class="fas fa-book-bible" aria-hidden="true"></i> <?= mf_e($p['reference']) ?></p><?php endif; ?><div class="mp-tools"><?php member_share_button($shareText($p), 'mw-pill'); member_note_button($p['title'], 'mw-pill', 'Write a note'); ?></div></template>
     </article>
 <?php endforeach; ?>
 </div>

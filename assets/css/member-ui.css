@@ -197,7 +197,7 @@
   .mf-search { margin: 0; background: var(--white); }
 }
 @media (max-width: 767px) {
-  .mf-tabbar { position: fixed; right: 0; bottom: 0; left: 0; z-index: 250; display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--white); }
+  .mf-tabbar { position: fixed; right: 0; bottom: 0; left: 0; z-index: 250; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--white); }
   .mf-tabbar a, .mf-tabbar button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer; }
   .mf-tabbar i { font-size: 19px; }
   .mf-tabbar .active { color: var(--primary); }
@@ -223,6 +223,19 @@
 .mw-read i { color: var(--accent-lt); font-size: 20px; }
 .mw-privacy { margin: -4px 0 22px; color: var(--text-muted); font-size: 14px; }
 
+/* Share choices */
+.mf-share { width: min(420px, calc(100vw - 28px)); padding: 22px; border: 0; border-radius: 22px; background: var(--white); color: var(--text); box-shadow: 0 24px 70px rgba(14, 6, 33, .45); }
+.mf-share::backdrop { background: rgba(14, 6, 33, .6); }
+.mf-share h2 { margin: 0 0 14px; font-size: 20px; font-weight: 800; text-align: center; }
+.mf-share-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.mf-share-list a, .mf-share-list button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 84px; padding: 10px 4px; border: 1px solid var(--border); border-radius: 14px; background: none; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.mf-share-list [hidden] { display: none; }
+.mf-share-list i { color: var(--primary); font-size: 26px; }
+.mf-share-list .fa-whatsapp { color: #128c4b; }
+.mf-share-list a:hover, .mf-share-list a:focus-visible, .mf-share-list button:hover, .mf-share-list button:focus-visible { border-color: var(--primary); background: var(--primary-fade); }
+.mf-share-close { display: block; width: 100%; min-height: 46px; margin-top: 12px; border: 0; border-radius: 999px; background: none; color: var(--primary); font: inherit; font-weight: 700; cursor: pointer; }
+.mp-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 22px; }
+
 /* My Notes: sticky notes */
 .nb-search { max-width: 420px; margin-bottom: 26px; background: var(--white); }
 .nb-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 30px 24px; align-items: start; }
@@ -247,7 +260,7 @@
 .nb-pin button[aria-pressed="true"] { color: #c22b2b; font-size: 26px; filter: drop-shadow(1px 3px 2px rgba(42, 36, 51, .35)); }
 .nb-note footer { display: flex; align-items: center; gap: 2px; margin-top: auto; padding-top: 12px; }
 .nb-note time { flex: 1; color: #4e4659; font-size: 13px; font-weight: 600; }
-.nb-note footer button { width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; color: #4e4659; cursor: pointer; }
+.nb-note footer button, .nb-share { width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; color: #4e4659; cursor: pointer; }
 .nb-note footer button:hover { background: rgba(255, 255, 255, .6); color: #2a2433; }
 .nb-note button:focus-visible { outline: 2px solid #43207f; outline-offset: -2px; border-radius: 50%; }
 .nb-colors { display: flex; gap: 10px; margin: 0; padding: 0; border: 0; }
@@ -259,6 +272,10 @@
 .nb-colors input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 5px; }
 @media (prefers-reduced-motion: reduce) { .nb-note { transition: none; } }
 @media (max-width: 767px) { .mw-confirm form, .mw-confirm .mp-start { width: 100%; } .nb-note { min-height: 0; } }
+
+.nb-share { display: grid; place-items: center; }
+.nb-share span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.nb-share:hover, .nb-share:focus-visible { background: rgba(255, 255, 255, .6); color: #2a2433; }
 
 /* My Notes: editor */
 .notebook-backdrop{position:fixed;inset:0;z-index:10020;display:none;background:#10182899}

@@ -44,16 +44,56 @@
         dialog.scrollTop = 0;
     };
 
+    // Share choices. Built once, and shown over an open prayer too.
+    let shareBox = null;
+    let shareText = '';
+    const openShare = (text) => {
+        shareText = text;
+        if (!shareBox) {
+            shareBox = document.createElement('dialog');
+            shareBox.className = 'mf-share';
+            shareBox.setAttribute('aria-labelledby', 'shareTitle');
+            shareBox.innerHTML = `<h2 id="shareTitle">Share</h2><div class="mf-share-list">
+                <a data-to="whatsapp" target="_blank" rel="noopener"><i class="fab fa-whatsapp" aria-hidden="true"></i><span>WhatsApp</span></a>
+                <a data-to="telegram" target="_blank" rel="noopener"><i class="fab fa-telegram" aria-hidden="true"></i><span>Telegram</span></a>
+                <a data-to="sms"><i class="fas fa-comment-sms" aria-hidden="true"></i><span>SMS</span></a>
+                <a data-to="email"><i class="fas fa-envelope" aria-hidden="true"></i><span>Email</span></a>
+                <button type="button" data-share-copy><i class="fas fa-copy" aria-hidden="true"></i><span>Copy</span></button>
+                <button type="button" data-share-more><i class="fas fa-ellipsis" aria-hidden="true"></i><span>More apps</span></button>
+            </div><button type="button" class="mf-share-close" data-share-close>Close</button>`;
+            shareBox.querySelector('[data-share-more]').hidden = !navigator.share;
+            shareBox.addEventListener('click', (event) => {
+                const choice = event.target.closest('a, button');
+                if (!choice) { if (event.target === shareBox) shareBox.close(); return; }
+                if (choice.hasAttribute('data-share-copy')) {
+                    if (!navigator.clipboard) return flash(choice, 'Could not copy');
+                    navigator.clipboard.writeText(shareText).then(() => flash(choice, 'Copied'), () => flash(choice, 'Could not copy'));
+                    return;
+                }
+                if (choice.hasAttribute('data-share-more')) navigator.share({ text: shareText }).catch(() => {});
+                shareBox.close();
+            });
+            document.body.append(shareBox);
+        }
+        const encoded = encodeURIComponent(text);
+        const links = {
+            whatsapp: `https://wa.me/?text=${encoded}`,
+            telegram: `https://t.me/share/url?url=${encodeURIComponent(location.origin)}&text=${encoded}`,
+            sms: `sms:?&body=${encoded}`,
+            email: `mailto:?subject=${encodeURIComponent(text.split('\n')[0].slice(0, 120))}&body=${encodeURIComponent(text.replace(/\r?\n/g, '\r\n'))}`,
+        };
+        shareBox.querySelectorAll('[data-to]').forEach((link) => { link.href = links[link.dataset.to]; });
+        shareBox.showModal();
+    };
+
     document.addEventListener('click', (event) => {
         const target = event.target.closest('[data-amen],[data-share],[data-copy-word],[data-pray],[data-close-prayer],[data-finish-prayer],[data-prayer-filter],[data-open-menu],[data-more]');
         if (!target) return;
 
         if (target.dataset.amen) sayAmen(target);
         else if (target.dataset.share) {
-            // Without a share sheet the link opens WhatsApp.
-            if (!navigator.share) return;
             event.preventDefault();
-            navigator.share({ text: target.dataset.share }).catch(() => {});
+            openShare(target.dataset.share);
         } else if (target.dataset.copyWord) {
             if (!navigator.clipboard) return flash(target, 'Could not copy');
             navigator.clipboard.writeText(target.dataset.copyWord).then(() => flash(target, 'Copied'), () => flash(target, 'Could not copy'));

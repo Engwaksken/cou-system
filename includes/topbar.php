@@ -243,7 +243,7 @@ $fileTitles = [
 
     /* Member Portal */
 
-    'notebook'           => 'My Notebook',
+    'notebook'           => 'My Notes',
 
     'giving'             => 'My Giving',
 

@@ -34,7 +34,7 @@ function member_word_card(array $word, ?array $reading, ?array $amen, bool $link
             <div class="mw-actions">
                 <?php if ($reading === null) member_amen_button('word', church_now()->format('Y-m-d'), $amen, 'mw-pill'); member_share_button($share, 'mw-pill'); ?>
                 <button type="button" class="mw-pill" data-copy-word="<?= $e($share) ?>"><i class="fas fa-copy" aria-hidden="true"></i> <span>Copy</span></button>
-                <a class="mw-pill" href="<?= $e(BASE_URL . 'member/notebook.php') ?>"><i class="fas fa-pen" aria-hidden="true"></i> Write a note</a>
+                <?php member_note_button($word['reference'], 'mw-pill', 'Write a note'); ?>
                 <?php if ($linkToMore): ?><a class="mw-pill" href="<?= $e(BASE_URL . 'member/daily-word.php') ?>"><i class="fas fa-book-open" aria-hidden="true"></i> More verses</a><?php endif; ?>
             </div>
         </div>
