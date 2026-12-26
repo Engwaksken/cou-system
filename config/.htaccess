@@ -1,0 +1,2 @@
+# Passwords and keys: PHP reads these files, browsers never may.
+Require all denied

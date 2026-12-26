@@ -87,6 +87,42 @@ try {
         st_json(['success'=>true,'message'=>'SMS API settings saved successfully.']);
     }
 
+    if ($action === 'save_push' || $action === 'test_push') {
+        if (!hash_equals((string)($_SESSION['csrf_token'] ?? ''), (string)($_POST['csrf_token'] ?? '')) || empty($_SESSION['csrf_token'])) st_json(['success'=>false,'message'=>'This page has expired. Refresh it and try again.']);
+        require_once '../includes/member-notify.php';
+        if (!mn_ready($conn)) st_json(['success'=>false,'message'=>'Run database/member_notifications.sql on the database first.']);
+    }
+
+    if ($action === 'save_push') {
+        st_ensure_site($conn);
+        $on = ($_POST['push_enabled'] ?? '0') === '1';
+        $upload = $_FILES['service_account'] ?? null;
+        $newKey = false;
+        if ($upload && (int)$upload['error'] !== UPLOAD_ERR_NO_FILE) {
+            if ((int)$upload['error'] !== UPLOAD_ERR_OK || !is_uploaded_file((string)$upload['tmp_name']) || (int)$upload['size'] > 20 * 1024) st_json(['success'=>false,'message'=>'The key file could not be uploaded. It should be a small .json file.']);
+            $json = (string)file_get_contents((string)$upload['tmp_name']);
+            // The key is tried before it replaces one that works.
+            $token = mn_fcm_request_token(mn_read_service_account($json));
+            if (!$token) st_json(['success'=>false,'message'=>'Google did not accept this key, so nothing was changed. Download a new key from Firebase and try again.']);
+            $temp = MN_SERVICE_ACCOUNT . '.tmp';
+            if (@file_put_contents($temp, $json, LOCK_EX) === false || !@chmod($temp, 0600) || !@rename($temp, MN_SERVICE_ACCOUNT)) { @unlink($temp); st_json(['success'=>false,'message'=>'The key could not be saved. The config folder on the server must be writable.']); }
+            mn_set_state($conn, 'fcm_access_token', (string)json_encode($token));
+            $newKey = true;
+        }
+        if ($on && !mn_push_configured()) st_json(['success'=>false,'message'=>'Add the Firebase key file to turn on push notifications.']);
+        st_save_setting($conn, 'push_enabled', $on ? '1' : '0');
+        st_json(['success'=>true,'message'=>($newKey ? 'Google accepted the key. ' : '') . ($on ? 'Push notifications are on.' : 'Push notifications are off.'),'reload'=>true]);
+    }
+
+    if ($action === 'test_push') {
+        if (!mn_push_on($conn)) st_json(['success'=>false,'message'=>'Turn on push notifications first.']);
+        $memberId = current_member_id();
+        if ($memberId <= 0) st_json(['success'=>false,'message'=>'Your login is not linked to a member record, so there is no phone to send to.']);
+        $result = mn_send_push($conn, $memberId, mn_site_name($conn), 'Push notifications are working.', ['category' => 'announcements']);
+        if ($result === 'sent') st_json(['success'=>true,'message'=>'Sent. The message should reach your phone in a few seconds.']);
+        st_json(['success'=>false,'message'=>$result === 'skipped' ? 'You are not signed in to the church app on any phone. Sign in there, allow notifications, then try again.' : 'Google could not deliver the message. Sign out of the app and in again, then try once more.']);
+    }
+
     st_json(['success'=>false,'message'=>'Invalid action.']);
 } catch (Throwable $e) {
     while (ob_get_level()) { ob_end_clean(); }

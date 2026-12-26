@@ -886,6 +886,11 @@ $memberId =
          NAVIGATION
          ====================================================== -->
 
+    <div class="sidebar-search">
+        <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+        <input type="search" id="sidebarSearch" placeholder="Search the menu" aria-label="Search the menu" autocomplete="off">
+    </div>
+
     <nav
         class="sidebar-nav"
         aria-label="Main navigation"
@@ -2355,6 +2360,19 @@ $memberId =
             'appearance'
         );
 
+        navLink(
+            $sidebarBaseUrl .
+            'settings/index.php?tab=push',
+            'fa-bell',
+            'Push Notifications',
+            $dir,
+            $cur,
+            'theme.php',
+            'settings.manage',
+            'tab',
+            'push'
+        );
+
         ?>
 
 
@@ -2438,6 +2456,40 @@ $memberId =
                 } catch (e) {}
             });
         });
+
+        // Search: shows the matching links with their groups open; clearing it brings the menu back as it was.
+        const search = document.getElementById('sidebarSearch');
+        const nav = sidebar.querySelector('.sidebar-nav');
+        if (!search || !nav) return;
+        const links = Array.from(nav.querySelectorAll('a'));
+        const none = document.createElement('p');
+        none.className = 'sidebar-none';
+        none.setAttribute('role', 'status');
+        nav.append(none);
+        const filter = function () {
+            const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+            nav.classList.toggle('searching', words.length > 0);
+            links.forEach(link => {
+                const group = link.closest('.sidebar-group')?.querySelector('.nav-section')?.textContent || '';
+                const text = (link.textContent + ' ' + group).toLowerCase();
+                link.classList.toggle('no-match', !words.every(word => text.includes(word)));
+            });
+            groups.forEach(group => group.classList.toggle('no-match', !group.querySelector('a:not(.no-match)')));
+            none.textContent = links.some(link => !link.classList.contains('no-match')) ? '' : 'Nothing in the menu matches.';
+            if (words.length) nav.scrollTop = 0;
+        };
+        search.addEventListener('input', filter);
+        search.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter' && search.value.trim() !== '') {
+                event.preventDefault();
+                links.find(link => !link.classList.contains('no-match'))?.click();
+            } else if (event.key === 'Escape' && search.value !== '') {
+                event.stopPropagation();
+                search.value = '';
+                filter();
+            }
+        });
+        filter();
     })();
     </script>
 

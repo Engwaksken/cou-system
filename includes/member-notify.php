@@ -8,6 +8,8 @@ declare(strict_types=1);
  */
 
 const MN_SERVICE_ACCOUNT = __DIR__ . '/../config/firebase-service-account.json';
+/** The Firebase project the church's app was built with (google-services.json). A key from another project cannot reach its phones. */
+const MN_APP_PROJECT = 'cou-member';
 const MN_CHANNELS = ['push', 'email', 'sms'];
 
 /** Categories members can choose, with the default for each channel. */
@@ -85,6 +87,31 @@ function mn_push_configured(): bool
     return is_file(MN_SERVICE_ACCOUNT);
 }
 
+/** Push works when the Firebase key is in place and an administrator has not turned it off (Settings, Push). */
+function mn_push_on(mysqli $conn): bool
+{
+    if (!mn_push_configured()) return false;
+    if (!mn_has_table($conn, 'site_settings')) return true;
+    $row = mn_rows($conn, "SELECT setting_value FROM site_settings WHERE setting_key='push_enabled' LIMIT 1")[0] ?? null;
+    return !$row || $row['setting_value'] !== '0';
+}
+
+/** Reads a Firebase key file. Throws InvalidArgumentException with a message for the administrator. */
+function mn_read_service_account(string $json): array
+{
+    $account = json_decode($json, true);
+    if (!is_array($account) || ($account['type'] ?? '') !== 'service_account' || empty($account['client_email']) || empty($account['project_id']) || empty($account['private_key'])) {
+        throw new InvalidArgumentException('This is not a Firebase service account key. In Firebase, open Project settings, Service accounts, and choose Generate new private key.');
+    }
+    if ($account['project_id'] !== MN_APP_PROJECT) {
+        throw new InvalidArgumentException('This key is for the Firebase project "' . $account['project_id'] . '", but the church app uses "' . MN_APP_PROJECT . '".');
+    }
+    if (($account['token_uri'] ?? '') !== 'https://oauth2.googleapis.com/token' || !@openssl_pkey_get_private((string)$account['private_key'])) {
+        throw new InvalidArgumentException('This key file is damaged. Please download a new one from Firebase.');
+    }
+    return $account;
+}
+
 function mn_sms_configured(mysqli $conn): bool
 {
     return mn_has_table($conn, 'sms_settings') && (bool)mn_rows($conn, 'SELECT 1 FROM sms_settings WHERE is_active=1 LIMIT 1');
@@ -117,7 +144,7 @@ function mn_save_prefs(mysqli $conn, int $memberId, array $settings): void
 function mn_channels(mysqli $conn, int $memberId): array
 {
     $contact = mn_contact($conn, $memberId);
-    $push = mn_push_configured();
+    $push = mn_push_on($conn);
     $sms = mn_sms_configured($conn);
     return [
         'push' => ['available' => $push, 'note' => $push ? null : 'Push notifications are not switched on by the church yet.'],
@@ -188,13 +215,14 @@ function mn_deliver(mysqli $conn, int $limit = 200): array
     $counts = ['push' => 0, 'email' => 0, 'sms' => 0];
     $rows = mn_rows($conn, "SELECT * FROM member_notifications WHERE delivered_at IS NULL ORDER BY category='prayer' DESC, id LIMIT ?", 'i', [$limit]);
     $site = mn_site_name($conn);
+    $pushOn = mn_push_on($conn);
     foreach ($rows as $n) {
         $memberId = (int)$n['member_id'];
         $contact = mn_contact($conn, $memberId);
         $status = ['push' => $n['push_status'], 'email' => $n['email_status'], 'sms' => $n['sms_status']];
 
         if ($status['push'] === 'pending') {
-            $status['push'] = mn_send_push($conn, $memberId, (string)$n['title'], (string)$n['body'], ['category' => (string)$n['category'], 'notification_id' => (string)$n['id']]);
+            $status['push'] = !$pushOn ? 'off' : mn_send_push($conn, $memberId, (string)$n['title'], (string)$n['body'], ['category' => (string)$n['category'], 'notification_id' => (string)$n['id']]);
         }
         if ($status['email'] === 'pending') {
             if ($contact['email'] === '' || !function_exists('sendSystemEmail')) {
@@ -280,6 +308,14 @@ function mn_fcm_auth(mysqli $conn): ?array
         error_log('[Member notifications] Firebase service account file is missing or invalid.');
         return null;
     }
+    $auth = mn_fcm_request_token($account);
+    if ($auth) mn_set_state($conn, 'fcm_access_token', json_encode($auth));
+    return $auth;
+}
+
+/** Asks Google for an access token with a service account key; null when Google does not accept it. */
+function mn_fcm_request_token(array $account): ?array
+{
     $b64 = fn(string $s) => rtrim(strtr(base64_encode($s), '+/', '-_'), '=');
     $now = time();
     $tokenUri = $account['token_uri'] ?? 'https://oauth2.googleapis.com/token';
@@ -303,9 +339,7 @@ function mn_fcm_auth(mysqli $conn): ?array
         error_log('[Member notifications] Firebase token request failed: HTTP ' . $code . ' ' . mb_substr($response, 0, 300));
         return null;
     }
-    $auth = ['token' => $json['access_token'], 'project' => $account['project_id'], 'expires' => $now + (int)($json['expires_in'] ?? 3600)];
-    mn_set_state($conn, 'fcm_access_token', json_encode($auth));
-    return $auth;
+    return ['token' => $json['access_token'], 'project' => $account['project_id'], 'expires' => $now + (int)($json['expires_in'] ?? 3600)];
 }
 
 /** Returns 'sent', 'invalid' (the phone's token no longer works) or 'failed'. */

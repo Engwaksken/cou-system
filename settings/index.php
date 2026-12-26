@@ -174,7 +174,16 @@ if (st_table_exists($conn, 'sms_settings')) {
 $logoUrl = st_asset_url($settings['site_logo']);
 $faviconUrl = st_asset_url($settings['site_favicon']);
 
-$allowedTabs = ['general', 'appearance', 'email', 'sms'];
+require_once '../includes/member-notify.php';
+$pushReady = mn_ready($conn);
+$pushKey = mn_push_configured();
+$pushOn = mn_push_on($conn);
+$pushLastRun = $pushReady ? (int)mn_state($conn, 'last_run') : 0;
+$pushPhones = $pushReady && st_table_exists($conn, 'member_api_tokens')
+    ? (int)(mn_rows($conn, 'SELECT COUNT(*) AS total FROM member_push_devices d JOIN member_api_tokens t ON t.id=d.api_token_id AND t.revoked_at IS NULL AND t.expires_at>NOW()')[0]['total'] ?? 0)
+    : 0;
+
+$allowedTabs = ['general', 'appearance', 'email', 'sms', 'push'];
 $requestedTab = strtolower(trim((string)($_GET['tab'] ?? 'general')));
 $activeTab = in_array($requestedTab, $allowedTabs, true)
     ? $requestedTab
@@ -198,7 +207,7 @@ $activeTab = in_array($requestedTab, $allowedTabs, true)
                     Site Settings
                 </h2>
                 <p>
-                    Manage church branding, appearance, email and SMS configuration.
+                    Manage church branding, appearance, email, SMS and push notifications.
                 </p>
             </div>
         </div>
@@ -261,6 +270,19 @@ $activeTab = in_array($requestedTab, $allowedTabs, true)
                     >
                         <i class="fas fa-comment-sms"></i>
                         SMS API
+                    </button>
+
+                    <button
+                        type="button"
+                        class="settings-tab <?= $activeTab === 'push' ? 'active' : '' ?>"
+                        id="tab-push"
+                        role="tab"
+                        aria-controls="panel-push"
+                        aria-selected="<?= $activeTab === 'push' ? 'true' : 'false' ?>"
+                        data-settings-tab="push"
+                    >
+                        <i class="fas fa-bell"></i>
+                        Push
                     </button>
                 </div>
             </div>
@@ -1102,6 +1124,56 @@ $activeTab = in_array($requestedTab, $allowedTabs, true)
                     </form>
                 </section>
 
+                <section
+                    class="settings-tab-panel <?= $activeTab === 'push' ? 'active' : '' ?>"
+                    id="panel-push"
+                    role="tabpanel"
+                    aria-labelledby="tab-push"
+                    <?= $activeTab !== 'push' ? 'hidden' : '' ?>
+                >
+                    <div class="settings-card-header">
+                        <div>
+                            <h3><i class="fas fa-bell"></i> Push Notifications</h3>
+                            <p class="settings-card-subtitle">Messages that appear on members' phones through the church app: the Word, prayer times, announcements, programs and pledges.</p>
+                        </div>
+                    </div>
+
+                    <ul class="push-status">
+                        <li class="<?= $pushOn ? 'ok' : '' ?>"><i class="fas <?= $pushOn ? 'fa-circle-check' : 'fa-circle-xmark' ?>" aria-hidden="true"></i> <span><b>Push notifications are <?= $pushOn ? 'on' : 'off' ?></b><?= $pushOn ? '' : ($pushKey ? 'Choose On below and save.' : 'Add the Firebase key below, choose On and save.') ?></span></li>
+                        <li class="<?= $pushLastRun > time() - 3600 ? 'ok' : '' ?>"><i class="fas fa-clock" aria-hidden="true"></i> <span><b><?= $pushLastRun > 0 ? 'The sending job last ran ' . st_h((new DateTimeImmutable('@' . $pushLastRun))->setTimezone(church_now()->getTimezone())->format('j M Y, g:i a')) : 'The sending job has not run yet' ?></b>In cPanel, Cron Jobs, this must run every 10 minutes: <code>php <?= st_h(str_replace('\\', '/', dirname(__DIR__))) ?>/cron/member_notifications.php</code></span></li>
+                        <li class="<?= $pushPhones > 0 ? 'ok' : '' ?>"><i class="fas fa-mobile-screen" aria-hidden="true"></i> <span><b><?= $pushPhones ?> <?= $pushPhones === 1 ? 'phone' : 'phones' ?> can receive messages</b>Members who are signed in to the app and allowed notifications.</span></li>
+                    </ul>
+
+                    <div class="ajax-alert" id="pushAlert" role="status"></div>
+
+                    <form id="pushForm" enctype="multipart/form-data" autocomplete="off">
+                        <input type="hidden" name="csrf_token" value="<?= st_h($csrfToken) ?>">
+                        <input type="hidden" name="action" value="save_push">
+                        <div class="settings-form-grid">
+                            <div class="settings-form-group">
+                                <label for="pushEnabled">Push notifications</label>
+                                <select id="pushEnabled" name="push_enabled" class="form-control">
+                                    <option value="1" <?= $pushOn || !$pushKey ? 'selected' : '' ?>>On</option>
+                                    <option value="0" <?= $pushOn || !$pushKey ? '' : 'selected' ?>>Off</option>
+                                </select>
+                            </div>
+                            <div class="settings-form-group">
+                                <label for="pushKey">Firebase key file (.json)</label>
+                                <input type="file" id="pushKey" name="service_account" class="form-control" accept=".json,application/json">
+                                <small class="text-muted"><?= $pushKey ? 'A key is already saved. Choose a file only to replace it.' : 'In the Firebase project <b>' . st_h(MN_APP_PROJECT) . '</b>, open Project settings, Service accounts, Generate new private key.' ?></small>
+                            </div>
+                        </div>
+                        <div class="settings-actions settings-actions-sticky">
+                            <?php if ($pushOn): ?><button type="submit" form="pushTestForm" class="btn btn-outline-primary" id="testPushBtn"><i class="fas fa-paper-plane"></i> Send a test to my phone</button><?php endif; ?>
+                            <button type="submit" class="btn btn-primary" id="savePushBtn"><i class="fas fa-save"></i> Save Push Settings</button>
+                        </div>
+                    </form>
+                    <form id="pushTestForm" hidden>
+                        <input type="hidden" name="csrf_token" value="<?= st_h($csrfToken) ?>">
+                        <input type="hidden" name="action" value="test_push">
+                    </form>
+                </section>
+
             </div>
         </div>
     </div>
@@ -1157,7 +1229,7 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     const queryTab = new URLSearchParams(window.location.search).get('tab');
-    const allowedTabs = ['general', 'appearance', 'email', 'sms'];
+    const allowedTabs = ['general', 'appearance', 'email', 'sms', 'push'];
 
     if (!queryTab) {
         try {
@@ -1228,7 +1300,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (submitButton) {
             submitButton.disabled = true;
             submitButton.innerHTML =
-                '<i class="fas fa-spinner fa-spin"></i> Saving...';
+                '<i class="fas fa-spinner fa-spin"></i> ' + (submitButton.id === 'testPushBtn' ? 'Sending...' : 'Saving...');
         }
 
         try {
@@ -1275,7 +1347,9 @@ document.addEventListener('DOMContentLoaded', function () {
         ['generalForm', 'generalAlert', 'saveGeneralBtn'],
         ['appearanceForm', 'appearanceAlert', 'saveAppearanceBtn'],
         ['emailForm', 'emailAlert', 'saveEmailBtn'],
-        ['smsForm', 'smsAlert', 'saveSmsBtn']
+        ['smsForm', 'smsAlert', 'saveSmsBtn'],
+        ['pushForm', 'pushAlert', 'savePushBtn'],
+        ['pushTestForm', 'pushAlert', 'testPushBtn']
     ];
 
     formMap.forEach(function (item) {

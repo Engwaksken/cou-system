@@ -23,7 +23,9 @@ date_default_timezone_set('Africa/Kampala');
 $conn->query("SET time_zone = '+03:00'");
 
 if (!mn_ready($conn)) exit("Run database/member_notifications.sql first.\n");
-if (!(int)($conn->query("SELECT GET_LOCK('member_notifications', 0)")->fetch_row()[0] ?? 0)) exit("Already running.\n");
+// The lock is shared by every database on the server, so its name includes this one.
+$lock = "LEFT(CONCAT('member_notifications:', DATABASE()), 64)";
+if (!(int)($conn->query("SELECT GET_LOCK($lock, 0)")->fetch_row()[0] ?? 0)) exit("Already running.\n");
 
 $init = mn_state($conn, 'initialized') === null;
 $queued = 0;
@@ -233,8 +235,9 @@ if ($init) {
 }
 
 $sent = mn_deliver($conn);
+mn_set_state($conn, 'last_run', (string)time()); // shown in Settings, Push
 echo date('Y-m-d H:i:s') . " queued $queued item(s); sent push {$sent['push']}, email {$sent['email']}, SMS {$sent['sms']}.\n";
-$conn->query("SELECT RELEASE_LOCK('member_notifications')");
+$conn->query("SELECT RELEASE_LOCK($lock)");
 
 /** Department names an announcement is limited to, or null when it is for all members. */
 function announcement_department_names(mysqli $conn, int $announcementId): ?array
