@@ -104,6 +104,10 @@ if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) {
     $to = date('Y-m-d');
 }
 
+if ($from > $to) {
+    [$from, $to] = [$to, $from];
+}
+
 switch ($period) {
     case 'month':
         $from = sprintf('%04d-%02d-01', $year, $month);
@@ -238,51 +242,55 @@ include '../includes/sidebar.php';
 </div>
 
 <div class="filter-bar mb-4">
-    <form method="GET" class="form-inline flex-wrap" style="gap:8px">
-        <label class="font-weight-bold">Period:</label>
+    <form method="GET" class="fin-filter" id="finFilter">
+        <label for="finPeriod">Period</label>
 
-        <select name="period" class="form-control form-control-sm" onchange="togglePeriod(this.value)">
+        <select name="period" id="finPeriod" class="form-control">
             <option value="month" <?= $period === 'month' ? 'selected' : '' ?>>Monthly</option>
             <option value="quarter" <?= $period === 'quarter' ? 'selected' : '' ?>>Quarterly</option>
             <option value="year" <?= $period === 'year' ? 'selected' : '' ?>>Annual</option>
             <option value="custom" <?= $period === 'custom' ? 'selected' : '' ?>>Custom Range</option>
         </select>
 
-        <span id="grp_month" class="<?= $period === 'month' ? '' : 'd-none' ?>">
-            <select name="month" class="form-control form-control-sm">
+        <?php // Choices the period does not use are kept hidden, so changing the period and back loses nothing. ?>
+        <?php if ($period === 'month'): ?>
+            <select name="month" class="form-control" aria-label="Month">
                 <?php for ($m = 1; $m <= 12; $m++): ?>
-                    <option value="<?= $m ?>" <?= $month === $m ? 'selected' : '' ?>>
-                        <?= e($months_list[$m]) ?>
-                    </option>
+                    <option value="<?= $m ?>" <?= $month === $m ? 'selected' : '' ?>><?= e($months_list[$m]) ?></option>
                 <?php endfor; ?>
             </select>
-        </span>
+        <?php else: ?>
+            <input type="hidden" name="month" value="<?= $month ?>">
+        <?php endif; ?>
 
-        <span id="grp_qtr" class="<?= $period === 'quarter' ? '' : 'd-none' ?>">
-            <select name="qtr" class="form-control form-control-sm">
+        <?php if ($period === 'quarter'): ?>
+            <select name="qtr" class="form-control" aria-label="Quarter">
                 <?php for ($q = 1; $q <= 4; $q++): ?>
                     <option value="<?= $q ?>" <?= $qtr === $q ? 'selected' : '' ?>>Q<?= $q ?></option>
                 <?php endfor; ?>
             </select>
-        </span>
+        <?php else: ?>
+            <input type="hidden" name="qtr" value="<?= $qtr ?>">
+        <?php endif; ?>
 
-        <span id="grp_custom" class="<?= $period === 'custom' ? '' : 'd-none' ?> d-flex" style="gap:4px">
-            <input type="date" name="from" value="<?= e($from) ?>" class="form-control form-control-sm">
-            <span class="align-self-center">—</span>
-            <input type="date" name="to" value="<?= e($to) ?>" class="form-control form-control-sm">
-        </span>
+        <?php if ($period === 'custom'): ?>
+            <input type="hidden" name="year" value="<?= $year ?>">
+            <input type="date" name="from" value="<?= e($from) ?>" class="form-control" aria-label="From date" required>
+            <span aria-hidden="true">–</span>
+            <input type="date" name="to" value="<?= e($to) ?>" class="form-control" aria-label="To date" required>
+        <?php else: ?>
+            <select name="year" class="form-control" aria-label="Year">
+                <?php for ($y = (int)date('Y'); $y >= (int)date('Y') - 5; $y--): ?>
+                    <option value="<?= $y ?>" <?= $year === $y ? 'selected' : '' ?>><?= $y ?></option>
+                <?php endfor; ?>
+            </select>
+            <input type="hidden" name="from" value="<?= e($from) ?>">
+            <input type="hidden" name="to" value="<?= e($to) ?>">
+        <?php endif; ?>
 
-        <select name="year" class="form-control form-control-sm">
-            <?php for ($y = (int)date('Y'); $y >= (int)date('Y') - 5; $y--): ?>
-                <option value="<?= $y ?>" <?= $year === $y ? 'selected' : '' ?>><?= $y ?></option>
-            <?php endfor; ?>
-        </select>
+        <noscript><button class="btn btn-primary btn-sm">Apply</button></noscript>
 
-        <button class="btn btn-primary btn-sm">
-            <i class="fas fa-search"></i> Apply
-        </button>
-
-        <strong class="text-primary"><?= e($label) ?></strong>
+        <strong class="fin-filter-label" id="finFilterLabel" role="status"><?= e($label) ?></strong>
     </form>
 </div>
 
@@ -567,6 +575,15 @@ include '../includes/sidebar.php';
     height:100%;
     border-top:4px solid #4a1e8f;
 }
+/* Label above the amount: side by side (statistics.css) is too narrow for four cards. */
+.main-content .content-area .fin-kpi.fin-kpi{
+    display:block !important;
+    text-align:left !important;
+}
+.main-content .content-area .fin-kpi .fin-kpi-value{
+    white-space:nowrap;
+    font-size:clamp(.95rem, 1.6vw, 1.25rem) !important;
+}
 .fin-kpi-success{border-top-color:#28a745}
 .fin-kpi-danger{border-top-color:#dc3545}
 .fin-kpi-warning{border-top-color:#fd7e14}
@@ -593,6 +610,32 @@ include '../includes/sidebar.php';
     border-radius:10px;
     padding:10px 16px;
     box-shadow:0 2px 8px rgba(0,0,0,.07);
+}
+.fin-filter{
+    display:flex;
+    align-items:center;
+    gap:8px;
+}
+.fin-filter label{
+    margin:0;
+    font-weight:700;
+}
+.fin-filter .form-control{
+    width:auto;
+    min-width:0;
+    height:40px;
+    padding:6px 10px;
+}
+.fin-filter-label{
+    margin-left:auto;
+    color:#4a1e8f;
+    white-space:nowrap;
+}
+@media (max-width:600px){
+    .filter-bar{padding:10px}
+    .fin-filter{gap:6px}
+    .fin-filter label,.fin-filter-label{display:none}
+    .fin-filter .form-control{flex:1 1 0;padding:6px 4px}
 }
 .btn-xs{
     padding:2px 8px;
@@ -807,24 +850,23 @@ document.querySelectorAll('.chart-toggle').forEach(function(btn) {
     });
 });
 
-function togglePeriod(v) {
-    ['month', 'qtr', 'custom'].forEach(function(k) {
-        const el = document.getElementById('grp_' + k);
-        if (el) el.classList.add('d-none');
+// The report follows the filter: any choice reloads it.
+(function () {
+    const form = document.getElementById('finFilter');
+    let timer = 0;
+
+    form.addEventListener('change', function (event) {
+        clearTimeout(timer);
+        const isDate = event.target.type === 'date';
+        const dates = Array.from(form.querySelectorAll('input[type="date"]'));
+        // A year that is still being typed reads as 0002 or 0020.
+        if (isDate && dates.some(function (d) { return d.value < '1950-01-01'; })) return;
+        timer = setTimeout(function () {
+            document.getElementById('finFilterLabel').textContent = 'Loading…';
+            form.submit();
+        }, isDate ? 700 : 0);
     });
-
-    if (v === 'month') {
-        document.getElementById('grp_month')?.classList.remove('d-none');
-    }
-
-    if (v === 'quarter') {
-        document.getElementById('grp_qtr')?.classList.remove('d-none');
-    }
-
-    if (v === 'custom') {
-        document.getElementById('grp_custom')?.classList.remove('d-none');
-    }
-}
+})();
 
 // Tab switching
 document.querySelectorAll('.fin-tab-btn').forEach(function(btn) {
@@ -843,6 +885,8 @@ document.querySelectorAll('.fin-tab-btn').forEach(function(btn) {
         this.setAttribute('aria-selected', 'true');
         document.getElementById(target).classList.add('active');
 
+        try { sessionStorage.setItem('finTab', target); } catch (e) {}
+
         if (target === 'tab-sources') renderDonut();
         if (target === 'tab-trend') renderTrend();
     });
@@ -850,6 +894,8 @@ document.querySelectorAll('.fin-tab-btn').forEach(function(btn) {
 
 // Render charts for whichever tab is visible first
 renderDonut();
+// Changing the filter reloads the page; stay on the same tab.
+try { document.querySelector('.fin-tab-btn[data-tab="' + sessionStorage.getItem('finTab') + '"]')?.click(); } catch (e) {}
 </script>
 
 <?php
