@@ -1,5 +1,5 @@
-/* Page tabs: every tab bar sits in a white rounded ring so it stands out from the page
-   background, and the open tab is filled. Loaded from includes/footer.php, after each page's
+/* Page tabs: every tab has its own white background and ring so it stands out from the
+   page, and the open tab is filled. Loaded from includes/footer.php, after each page's
    own styles. Tabs inside long forms are in form-tabs.css.
    `.bulk-message-page .bulk-tabs` also lifts the specificity of each :is() list above the
    page styles; keep it in the lists. */
@@ -7,14 +7,11 @@ body :is(.mc-tabs, .birds-tabs, .member-tabs, .ce-tabs, .ev-tabs, .ss-tabs, .pr-
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    width: fit-content;
+    gap: 12px;
     max-width: 100%;
-    padding: 6px;
-    border: 1px solid var(--border, #d6caee);
-    border-radius: 16px;
-    background: #fff;
-    box-shadow: 0 0 0 4px rgba(255, 255, 255, .65), 0 4px 14px rgba(51, 15, 110, .1);
+    padding: 5px;
+    border: 0;
+    background: none;
 }
 
 body :is(.mc-tabs a, .birds-tabs a, .member-tabs a, .ce-tabs a, .ev-tab, .ss-tab, .pr-tabs button, .profile-tab, .settings-tab, .fin-tab-btn, .bulk-message-page .bulk-tabs .tab-btn) {
@@ -25,9 +22,10 @@ body :is(.mc-tabs a, .birds-tabs a, .member-tabs a, .ce-tabs a, .ev-tab, .ss-tab
     gap: 7px;
     min-height: 40px;
     padding: 8px 15px;
-    border: 1px solid transparent;
+    border: 1px solid var(--border, #d6caee);
     border-radius: 11px;
-    background: transparent;
+    background: #fff;
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, .65), 0 2px 6px rgba(51, 15, 110, .12);
     color: var(--text, #1e1e2d);
     font-size: 13.5px;
     font-weight: 700;
@@ -40,7 +38,7 @@ body :is(.mc-tabs a, .birds-tabs a, .member-tabs a, .ce-tabs a, .ev-tab, .ss-tab
 body .fin-tab-btn i { margin-right: 0; }
 
 body :is(.mc-tabs a, .birds-tabs a, .member-tabs a, .ce-tabs a, .ev-tab, .ss-tab, .pr-tabs button, .profile-tab, .settings-tab, .fin-tab-btn, .bulk-message-page .bulk-tabs .tab-btn):hover {
-    background: var(--primary-fade, rgba(74, 30, 143, .08));
+    border-color: var(--primary, #4a1e8f);
     color: var(--primary, #4a1e8f);
 }
 body :is(.mc-tabs a, .birds-tabs a, .member-tabs a, .ce-tabs a, .ev-tab, .ss-tab, .pr-tabs button, .profile-tab, .settings-tab, .fin-tab-btn, .bulk-message-page .bulk-tabs .tab-btn).active {
@@ -53,7 +51,7 @@ body :is(.mc-tabs a, .birds-tabs a, .member-tabs a, .ce-tabs a, .ev-tab, .ss-tab
     outline-offset: 2px;
 }
 
-/* Settings and finance tabs are inside a card, so the ring needs room around it. */
+/* Settings and finance tabs are inside a card, so they need room around them. */
 body .settings-tabs-wrap { padding: 14px; }
 body .settings-tab.active::after,
 body .settings-tab[aria-selected="true"]::after { display: none; }
@@ -73,5 +71,4 @@ body .fin-tabs-wrap > .fin-tabs { margin: 14px 14px 0; }
 }
 
 /* Accessibility "Yellow on black" theme */
-html.a11y-yellow body :is(.mc-tabs, .birds-tabs, .member-tabs, .ce-tabs, .ev-tabs, .ss-tabs, .pr-tabs, .profile-tabs, .settings-tabs, .fin-tabs, .bulk-message-page .bulk-tabs) { background: #000; box-shadow: none; }
-html.a11y-yellow body :is(.mc-tabs a, .birds-tabs a, .member-tabs a, .ce-tabs a, .ev-tab, .ss-tab, .pr-tabs button, .profile-tab, .settings-tab, .fin-tab-btn, .bulk-message-page .bulk-tabs .tab-btn) { color: #ff0; }
+html.a11y-yellow body :is(.mc-tabs a, .birds-tabs a, .member-tabs a, .ce-tabs a, .ev-tab, .ss-tab, .pr-tabs button, .profile-tab, .settings-tab, .fin-tab-btn, .bulk-message-page .bulk-tabs .tab-btn) { background: #000; color: #ff0; box-shadow: none; }
