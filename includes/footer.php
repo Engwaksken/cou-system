@@ -2,6 +2,7 @@
   </div><!-- /.main-content -->
 </div><!-- /.cms-layout -->
 <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/statistics.css?v=2">
+<link rel="stylesheet" href="<?= BASE_URL ?>assets/css/tabs.css?v=<?= (int) @filemtime(__DIR__ . '/../assets/css/tabs.css') ?>">
 <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/form-tabs.css?v=<?= (int) @filemtime(__DIR__ . '/../assets/css/form-tabs.css') ?>">
 <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/modal-forms.css?v=<?= (int) @filemtime(__DIR__ . '/../assets/css/modal-forms.css') ?>">
 <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/content-bulk.css?v=<?= (int) @filemtime(__DIR__ . '/../assets/css/content-bulk.css') ?>">

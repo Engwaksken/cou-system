@@ -5,8 +5,11 @@
     flex-wrap: wrap;
     gap: 6px;
     margin: 0 0 18px;
-    padding: 0 0 12px;
-    border-bottom: 1px solid var(--border, #e2e6eb);
+    padding: 6px;
+    border: 1px solid var(--border, #e2e6eb);
+    border-radius: 20px;
+    background: #fff;
+    box-shadow: 0 0 0 4px rgba(255, 255, 255, .65), 0 4px 14px rgba(51, 15, 110, .1);
 }
 .form-tabs-tab {
     position: relative;
