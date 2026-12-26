@@ -87,6 +87,19 @@ try {
         st_json(['success'=>true,'message'=>'SMS API settings saved successfully.']);
     }
 
+    if ($action === 'save_app') {
+        if (!hash_equals((string)($_SESSION['csrf_token'] ?? ''), (string)($_POST['csrf_token'] ?? '')) || empty($_SESSION['csrf_token'])) st_json(['success'=>false,'message'=>'This page has expired. Refresh it and try again.']);
+        require_once '../includes/app-links.php';
+        st_ensure_site($conn);
+        $links = [];
+        foreach (APP_STORES as $key => $store) {
+            $links[$key] = trim((string)($_POST[$key] ?? ''));
+            if ($links[$key] !== '' && (strlen($links[$key]) > 500 || !app_store_url_valid($key, $links[$key]))) st_json(['success'=>false,'message'=>'The ' . $store['name'] . ' link should start with https://' . $store['hosts'][0] . '/']);
+        }
+        foreach ($links as $key => $url) st_save_setting($conn, $key, $url);
+        st_json(['success'=>true,'message'=>array_filter($links) ? 'Saved. Members see the store buttons on the sign-in page and their home page.' : 'Saved. No store buttons are shown.']);
+    }
+
     if ($action === 'save_push' || $action === 'test_push') {
         if (!hash_equals((string)($_SESSION['csrf_token'] ?? ''), (string)($_POST['csrf_token'] ?? '')) || empty($_SESSION['csrf_token'])) st_json(['success'=>false,'message'=>'This page has expired. Refresh it and try again.']);
         require_once '../includes/member-notify.php';

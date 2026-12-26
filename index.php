@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/config/config.php';
 require_once __DIR__ . '/config/db.php';
 require_once __DIR__ . '/includes/login.php';
+require_once __DIR__ . '/includes/app-links.php';
 require_once __DIR__ . '/includes/site-fonts.php';
 
 if (isset($_SESSION['user_id'])) {
@@ -162,6 +163,8 @@ $csrfToken = login_csrf_token();
       </button>
       <p style="margin:14px 0 0;color:var(--text-muted);font-size:13px;line-height:1.5;">First time here? Sign in with the starting password from the church office, then create your own.</p>
     </form>
+
+    <?php app_store_buttons(app_store_links($conn)); ?>
 
     <div class="login-footer">
       <p style="margin-top:6px;">

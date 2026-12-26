@@ -99,6 +99,12 @@ if ($isMember) {
                                 <div><strong><?= h((string)$item['title']) ?></strong><small><?= h(implode(' · ', array_filter([date('l', strtotime($item['date'])), $item['time'] ? date('g:i a', strtotime($item['time'])) : '', (string)$item['venue']]))) ?></small></div></li>
                         <?php endforeach; ?></ul><?php else: ?><p class="mh-empty">Nothing is planned yet.</p><?php endif; ?>
                     </section>
+                    <?php require_once 'includes/app-links.php'; if ($appLinks = app_store_links($conn)): ?>
+                    <section class="mh-panel">
+                        <div class="mh-panel-head"><h3>Get the church app</h3></div>
+                        <?php app_store_buttons($appLinks); ?>
+                    </section>
+                    <?php endif; ?>
                 </div>
             </div>
 

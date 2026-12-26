@@ -2373,6 +2373,19 @@ $memberId =
             'push'
         );
 
+        navLink(
+            $sidebarBaseUrl .
+            'settings/index.php?tab=app',
+            'fa-mobile-screen',
+            'Mobile App',
+            $dir,
+            $cur,
+            'theme.php',
+            'settings.manage',
+            'tab',
+            'app'
+        );
+
         ?>
 
 

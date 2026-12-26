@@ -183,7 +183,10 @@ $pushPhones = $pushReady && st_table_exists($conn, 'member_api_tokens')
     ? (int)(mn_rows($conn, 'SELECT COUNT(*) AS total FROM member_push_devices d JOIN member_api_tokens t ON t.id=d.api_token_id AND t.revoked_at IS NULL AND t.expires_at>NOW()')[0]['total'] ?? 0)
     : 0;
 
-$allowedTabs = ['general', 'appearance', 'email', 'sms', 'push'];
+$appApiUrl = BASE_URL . 'api/member/';
+$appApiReady = st_table_exists($conn, 'member_api_tokens') && st_table_exists($conn, 'member_api_login_attempts');
+
+$allowedTabs = ['general', 'appearance', 'email', 'sms', 'push', 'app'];
 $requestedTab = strtolower(trim((string)($_GET['tab'] ?? 'general')));
 $activeTab = in_array($requestedTab, $allowedTabs, true)
     ? $requestedTab
@@ -283,6 +286,19 @@ $activeTab = in_array($requestedTab, $allowedTabs, true)
                     >
                         <i class="fas fa-bell"></i>
                         Push
+                    </button>
+
+                    <button
+                        type="button"
+                        class="settings-tab <?= $activeTab === 'app' ? 'active' : '' ?>"
+                        id="tab-app"
+                        role="tab"
+                        aria-controls="panel-app"
+                        aria-selected="<?= $activeTab === 'app' ? 'true' : 'false' ?>"
+                        data-settings-tab="app"
+                    >
+                        <i class="fas fa-mobile-screen"></i>
+                        Mobile App
                     </button>
                 </div>
             </div>
@@ -1174,6 +1190,47 @@ $activeTab = in_array($requestedTab, $allowedTabs, true)
                     </form>
                 </section>
 
+                <section
+                    class="settings-tab-panel <?= $activeTab === 'app' ? 'active' : '' ?>"
+                    id="panel-app"
+                    role="tabpanel"
+                    aria-labelledby="tab-app"
+                    <?= $activeTab !== 'app' ? 'hidden' : '' ?>
+                >
+                    <form id="appForm" autocomplete="off">
+                        <input type="hidden" name="csrf_token" value="<?= st_h($csrfToken) ?>">
+                        <input type="hidden" name="action" value="save_app">
+                        <div id="appAlert" class="ajax-alert" role="status"></div>
+                        <div class="settings-card-header">
+                            <div>
+                                <h3><i class="fas fa-mobile-screen"></i> Mobile App</h3>
+                                <p class="settings-card-subtitle">Members see a button for each store link on the sign-in page and their home page. Leave a link empty to hide its button.</p>
+                            </div>
+                        </div>
+                        <div class="settings-form-grid">
+                            <div class="settings-form-group">
+                                <label for="appPlayUrl">Google Play link</label>
+                                <input type="url" id="appPlayUrl" name="app_play_url" class="form-control" maxlength="500" value="<?= st_h(st_value($conn, 'app_play_url')) ?>" placeholder="https://play.google.com/store/apps/details?id=org.rongorocou.cou_member_app">
+                            </div>
+                            <div class="settings-form-group">
+                                <label for="appAppleUrl">Apple App Store link</label>
+                                <input type="url" id="appAppleUrl" name="app_apple_url" class="form-control" maxlength="500" value="<?= st_h(st_value($conn, 'app_apple_url')) ?>" placeholder="https://apps.apple.com/app/id0000000000">
+                            </div>
+                            <div class="settings-form-group">
+                                <label for="appApiUrl">App API address</label>
+                                <div class="app-api">
+                                    <input type="text" id="appApiUrl" class="form-control" value="<?= st_h($appApiUrl) ?>" readonly>
+                                    <button type="button" class="btn btn-outline-primary" id="copyAppApi"><i class="fas fa-copy" aria-hidden="true"></i> Copy</button>
+                                </div>
+                                <small class="text-muted"><?= $appApiReady ? 'The app signs members in through this address. It is built into the app, so changing it needs a new version of the app.' : 'The app cannot sign members in yet: the member app tables are missing from the database.' ?></small>
+                            </div>
+                        </div>
+                        <div class="settings-actions settings-actions-sticky">
+                            <button type="submit" class="btn btn-primary" id="saveAppBtn"><i class="fas fa-save"></i> Save App Links</button>
+                        </div>
+                    </form>
+                </section>
+
             </div>
         </div>
     </div>
@@ -1229,7 +1286,7 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     const queryTab = new URLSearchParams(window.location.search).get('tab');
-    const allowedTabs = ['general', 'appearance', 'email', 'sms', 'push'];
+    const allowedTabs = ['general', 'appearance', 'email', 'sms', 'push', 'app'];
 
     if (!queryTab) {
         try {
@@ -1349,7 +1406,8 @@ document.addEventListener('DOMContentLoaded', function () {
         ['emailForm', 'emailAlert', 'saveEmailBtn'],
         ['smsForm', 'smsAlert', 'saveSmsBtn'],
         ['pushForm', 'pushAlert', 'savePushBtn'],
-        ['pushTestForm', 'pushAlert', 'testPushBtn']
+        ['pushTestForm', 'pushAlert', 'testPushBtn'],
+        ['appForm', 'appAlert', 'saveAppBtn']
     ];
 
     formMap.forEach(function (item) {
@@ -1365,6 +1423,17 @@ document.addEventListener('DOMContentLoaded', function () {
             event.preventDefault();
             sendForm(form, alertBox, submitButton);
         });
+    });
+
+    document.getElementById('copyAppApi')?.addEventListener('click', async function () {
+        const input = document.getElementById('appApiUrl');
+        input.select();
+        try {
+            await navigator.clipboard.writeText(input.value);
+        } catch (error) {
+            document.execCommand('copy');
+        }
+        this.innerHTML = '<i class="fas fa-check" aria-hidden="true"></i> Copied';
     });
 
     const siteName = document.getElementById('siteName');

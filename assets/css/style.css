@@ -151,6 +151,16 @@ body.cms-modal-open { overflow: hidden !important; }
 .sidebar-nav.searching .sidebar-group:not(.is-open) .sidebar-group-links { display: block; }
 .sidebar-none { margin: 12px 20px; color: rgba(255,255,255,.75); font-size: 13px; }
 
+/* App store buttons, and the API address in Settings, Mobile App */
+.app-stores { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.app-stores a { flex: 1 1 140px; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 9px 14px; border-radius: 10px; background: #111827; color: #fff; font-size: 14px; font-weight: 700; line-height: 1.2; text-align: left; text-decoration: none; }
+.app-stores a:hover, .app-stores a:focus-visible { background: #374151; color: #fff; }
+.app-stores i { font-size: 22px; }
+.app-stores small { display: block; font-size: 11px; font-weight: 500; }
+.app-api { display: flex; gap: 8px; }
+.app-api input { flex: 1; min-width: 0; }
+.app-api .btn { flex-shrink: 0; }
+
 /* Settings, Push */
 .push-status { list-style: none; margin: 0 0 18px; padding: 0; display: grid; gap: 10px; }
 .push-status li { display: flex; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
