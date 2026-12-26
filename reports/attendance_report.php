@@ -23,6 +23,7 @@ if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from)) {
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) {
     $to = date('Y-m-d');
 }
+if ($from > $to) [$from, $to] = [$to, $from];
 
 $stmt = $conn->prepare("
     SELECT 
@@ -148,6 +149,7 @@ if (isset($_GET['pdf'])) {
     exit;
 }
 
+require_once __DIR__ . '/report-filter.php';
 include '../includes/header.php';
 include '../includes/sidebar.php';
 ?>
@@ -175,21 +177,7 @@ include '../includes/sidebar.php';
   </div>
 </div>
 
-<div class="card mb-3">
-  <div class="card-body">
-    <form method="GET" class="form-inline">
-      <label class="mr-2">From:</label>
-      <input type="date" name="from" value="<?= e($from) ?>" class="form-control mr-3">
-
-      <label class="mr-2">To:</label>
-      <input type="date" name="to" value="<?= e($to) ?>" class="form-control mr-3">
-
-      <button class="btn btn-primary mr-2">
-        <i class="fas fa-filter"></i> Filter
-      </button>
-    </form>
-  </div>
-</div>
+<?php report_date_filter($from, $to); ?>
 
 <div class="card">
   <div class="card-body" style="padding:0">

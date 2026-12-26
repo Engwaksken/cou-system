@@ -20,6 +20,7 @@ $to   = $_GET['to'] ?? date('Y-m-d');
 
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from)) $from = date('Y-01-01');
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $to))   $to = date('Y-m-d');
+if ($from > $to) [$from, $to] = [$to, $from];
 
 $generated = date('d F Y, H:i');
 
@@ -195,6 +196,7 @@ if (isset($_GET['pdf'])) {
 /* ========================
    UI PREVIEW
 ======================== */
+require_once __DIR__ . '/report-filter.php';
 include '../includes/header.php';
 include '../includes/sidebar.php';
 ?>
@@ -214,6 +216,8 @@ PDF
 </a>
 </div>
 </div>
+
+<?php report_date_filter($from, $to); ?>
 
 <div class="card">
 <div class="card-body p-0">

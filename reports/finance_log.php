@@ -11,6 +11,7 @@ $e = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 $date = static fn(string $key, string $default): string => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET[$key] ?? '')) ? (string)$_GET[$key] : $default;
 $from = $date('from', date('Y-m-d', strtotime('-30 days')));
 $to = $date('to', date('Y-m-d'));
+if ($from > $to) [$from, $to] = [$to, $from];
 $kinds = ['added' => ['Added', 'success'], 'changed' => ['Changed', 'warning'], 'removed' => ['Removed', 'danger'], 'opened' => ['Opened', 'info'], 'downloaded' => ['Downloaded', 'secondary']];
 $kind = isset($kinds[$_GET['kind'] ?? '']) ? (string)$_GET['kind'] : '';
 $search = trim((string)($_GET['search'] ?? ''));
@@ -42,21 +43,23 @@ $names = $memberIds ? array_column($conn->query('SELECT id, full_name FROM membe
 $label = static fn(string $field): string => ucfirst(str_replace('_', ' ', $field));
 $link = static fn(int $n): string => '?' . http_build_query(['from' => $from, 'to' => $to, 'kind' => $kind, 'search' => $search, 'page' => $n]);
 
+require_once __DIR__ . '/report-filter.php';
 include '../includes/header.php';
 include '../includes/sidebar.php';
 ?>
 <div class="main-content"><?php include '../includes/topbar.php'; ?><div class="content-area">
 <div class="page-header"><div><h2><i class="fas fa-clock-rotate-left"></i> Finance Activity Log</h2><p class="text-muted mb-0">Who recorded, changed or removed church money, and who opened the financial reports. Removed entries are kept here in full.</p></div></div>
-<div class="card"><div class="card-body">
-    <form method="get" class="page-toolbar">
-        <div class="page-toolbar-search"><i class="fas fa-search"></i><input type="search" name="search" class="form-control" value="<?= $e($search) ?>" placeholder="Person, receipt number or record" aria-label="Search"></div>
-        <div class="page-toolbar-filters">
-            <select name="kind" class="form-control" aria-label="Kind of activity"><option value="">All activity</option><?php foreach ($kinds as $key => [$name]): ?><option value="<?= $key ?>"<?= $key === $kind ? ' selected' : '' ?>><?= $name ?></option><?php endforeach; ?></select>
-            <input type="date" name="from" class="form-control" value="<?= $e($from) ?>" aria-label="From">
-            <input type="date" name="to" class="form-control" value="<?= $e($to) ?>" aria-label="To">
-        </div>
-        <div class="page-toolbar-actions"><button class="btn btn-primary"><i class="fas fa-filter"></i> Show</button></div>
+<div class="filter-bar mb-3">
+    <form method="get" class="report-filter" autocomplete="off">
+        <input type="search" name="search" class="form-control report-filter-search" value="<?= $e($search) ?>" placeholder="Person, receipt number or record" aria-label="Search">
+        <select name="kind" class="form-control" aria-label="Kind of activity"><option value="">All activity</option><?php foreach ($kinds as $key => [$name]): ?><option value="<?= $key ?>"<?= $key === $kind ? ' selected' : '' ?>><?= $name ?></option><?php endforeach; ?></select>
+        <input type="date" name="from" class="form-control" value="<?= $e($from) ?>" aria-label="From">
+        <input type="date" name="to" class="form-control" value="<?= $e($to) ?>" aria-label="To">
+        <noscript><button class="btn btn-primary btn-sm">Show</button></noscript>
     </form>
+</div>
+<?php report_filter_assets(); ?>
+<div class="card"><div class="card-body">
     <div class="table-responsive"><table class="table">
         <thead><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr></thead><tbody>
         <?php foreach ($rows as $row): [$name, $tone] = $kinds[substr($row['action'], 8)] ?? [$row['action'], 'secondary']; $info = $row['info']; ?>

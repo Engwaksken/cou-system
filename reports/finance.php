@@ -217,6 +217,7 @@ if ($show_support_fund) {
 $months_list = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 $surplus_deficit = $total_income - $total_expenditure;
 
+require_once __DIR__ . '/report-filter.php';
 include '../includes/header.php';
 include '../includes/sidebar.php';
 ?>
@@ -242,8 +243,8 @@ include '../includes/sidebar.php';
 </div>
 
 <div class="filter-bar mb-4">
-    <form method="GET" class="fin-filter" id="finFilter">
-        <label for="finPeriod">Period</label>
+    <form method="GET" class="report-filter" id="finFilter" autocomplete="off">
+        <label class="rf-wide" for="finPeriod">Period</label>
 
         <select name="period" id="finPeriod" class="form-control">
             <option value="month" <?= $period === 'month' ? 'selected' : '' ?>>Monthly</option>
@@ -290,9 +291,10 @@ include '../includes/sidebar.php';
 
         <noscript><button class="btn btn-primary btn-sm">Apply</button></noscript>
 
-        <strong class="fin-filter-label" id="finFilterLabel" role="status"><?= e($label) ?></strong>
+        <strong class="report-filter-label" role="status"><?= e($label) ?></strong>
     </form>
 </div>
+<?php report_filter_assets(); ?>
 
 <div class="row mb-4">
     <div class="col-6 col-md-3 mb-2">
@@ -605,38 +607,6 @@ include '../includes/sidebar.php';
     border-radius:50%;
     margin-right:6px;
 }
-.filter-bar{
-    background:#fff;
-    border-radius:10px;
-    padding:10px 16px;
-    box-shadow:0 2px 8px rgba(0,0,0,.07);
-}
-.fin-filter{
-    display:flex;
-    align-items:center;
-    gap:8px;
-}
-.fin-filter label{
-    margin:0;
-    font-weight:700;
-}
-.fin-filter .form-control{
-    width:auto;
-    min-width:0;
-    height:40px;
-    padding:6px 10px;
-}
-.fin-filter-label{
-    margin-left:auto;
-    color:#4a1e8f;
-    white-space:nowrap;
-}
-@media (max-width:600px){
-    .filter-bar{padding:10px}
-    .fin-filter{gap:6px}
-    .fin-filter label,.fin-filter-label{display:none}
-    .fin-filter .form-control{flex:1 1 0;padding:6px 4px}
-}
 .btn-xs{
     padding:2px 8px;
     font-size:.75rem;
@@ -849,24 +819,6 @@ document.querySelectorAll('.chart-toggle').forEach(function(btn) {
         trendChart.update();
     });
 });
-
-// The report follows the filter: any choice reloads it.
-(function () {
-    const form = document.getElementById('finFilter');
-    let timer = 0;
-
-    form.addEventListener('change', function (event) {
-        clearTimeout(timer);
-        const isDate = event.target.type === 'date';
-        const dates = Array.from(form.querySelectorAll('input[type="date"]'));
-        // A year that is still being typed reads as 0002 or 0020.
-        if (isDate && dates.some(function (d) { return d.value < '1950-01-01'; })) return;
-        timer = setTimeout(function () {
-            document.getElementById('finFilterLabel').textContent = 'Loading…';
-            form.submit();
-        }, isDate ? 700 : 0);
-    });
-})();
 
 // Tab switching
 document.querySelectorAll('.fin-tab-btn').forEach(function(btn) {

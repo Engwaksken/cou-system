@@ -192,6 +192,7 @@ if (isset($_GET['pdf'])) {
 }
 
 $pageTitle = $reportTitle;
+require_once __DIR__ . '/report-filter.php';
 include '../includes/header.php';
 include '../includes/sidebar.php';
 $prev = $monday->modify('-7 days')->format('Y-m-d');
@@ -209,15 +210,16 @@ $next = $monday->modify('+7 days')->format('Y-m-d');
   </div>
 
   <?php if ($sundayOnly === null): ?><div class="filter-bar mb-3">
-    <form method="get" class="form-inline flex-wrap" style="gap:8px">
-      <a class="btn btn-outline-primary btn-sm" href="?week_of=<?= ww_e($prev) ?>"><i class="fas fa-chevron-left"></i> Previous week</a>
-      <label class="font-weight-bold" for="wwDay">Any day in the week</label>
-      <input type="date" id="wwDay" name="week_of" value="<?= ww_e($from) ?>" class="form-control form-control-sm">
-      <button class="btn btn-primary btn-sm"><i class="fas fa-search"></i> Show</button>
-      <a class="btn btn-outline-primary btn-sm" href="?week_of=<?= ww_e($next) ?>">Next week <i class="fas fa-chevron-right"></i></a>
-      <strong class="text-primary"><?= ww_e($weekLabel) ?></strong>
+    <form method="get" class="report-filter" autocomplete="off">
+      <a class="btn btn-outline-primary btn-sm" href="?week_of=<?= ww_e($prev) ?>" aria-label="Previous week"><i class="fas fa-chevron-left"></i> <span class="rf-wide">Previous week</span></a>
+      <label class="rf-wide" for="wwDay">Any day in the week</label>
+      <input type="date" id="wwDay" name="week_of" value="<?= ww_e($from) ?>" class="form-control">
+      <noscript><button class="btn btn-primary btn-sm">Show</button></noscript>
+      <a class="btn btn-outline-primary btn-sm" href="?week_of=<?= ww_e($next) ?>" aria-label="Next week"><span class="rf-wide">Next week</span> <i class="fas fa-chevron-right"></i></a>
+      <strong class="report-filter-label" role="status"><?= ww_e($weekLabel) ?></strong>
     </form>
-  </div><?php endif; ?>
+  </div>
+  <?php report_filter_assets(); endif; ?>
 
   <div class="card">
     <div class="card-body p-0">

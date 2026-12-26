@@ -118,6 +118,7 @@ if (isset($_GET['pdf'])) {
 }
 
 $pageTitle = 'Church Support Fund';
+require_once __DIR__ . '/report-filter.php';
 include '../includes/header.php';
 include '../includes/sidebar.php';
 $query = 'from=' . rawurlencode($from) . '&to=' . rawurlencode($to);
@@ -133,16 +134,7 @@ $query = 'from=' . rawurlencode($from) . '&to=' . rawurlencode($to);
     </div>
   </div>
 
-  <div class="filter-bar mb-3">
-    <form method="get" class="form-inline flex-wrap" style="gap:8px">
-      <label class="font-weight-bold" for="sfFrom">From</label>
-      <input type="date" id="sfFrom" name="from" value="<?= sf_e($from) ?>" class="form-control form-control-sm">
-      <label class="font-weight-bold" for="sfTo">To</label>
-      <input type="date" id="sfTo" name="to" value="<?= sf_e($to) ?>" class="form-control form-control-sm">
-      <button class="btn btn-primary btn-sm"><i class="fas fa-search"></i> Generate</button>
-      <strong class="text-primary">Due: UGX <?= sf_money($fundTotal) ?></strong>
-    </form>
-  </div>
+  <?php report_date_filter($from, $to, 'Due: UGX ' . sf_money($fundTotal)); ?>
 
   <div class="card">
     <div class="card-body p-0">
