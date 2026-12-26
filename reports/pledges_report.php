@@ -37,7 +37,7 @@ $stmt = $conn->prepare("
     LEFT JOIN members m ON m.id = p.member_id
     LEFT JOIN projects pr ON pr.id = p.project_id
     WHERE p.pledge_date BETWEEN ? AND ?
-    ORDER BY p.status ASC, p.due_date ASC
+    ORDER BY COALESCE(TRIM(p.pledge_no),'')='', TRIM(p.pledge_no) NOT REGEXP '^[0-9]+$', CAST(p.pledge_no AS UNSIGNED), p.pledge_no, p.pledge_date, p.id
 ");
 $stmt->bind_param("ss", $from, $to);
 $stmt->execute();

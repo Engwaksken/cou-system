@@ -612,7 +612,7 @@ try {
             FROM baptisms b
             {$join}
             {$where}
-            ORDER BY b.baptism_date DESC, b.id DESC
+            ORDER BY TRIM(b.candidate_name), b.id
             LIMIT ? OFFSET ?
         ";
 

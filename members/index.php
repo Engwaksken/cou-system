@@ -140,7 +140,7 @@ $listSql="
     LEFT JOIN departments d ON d.id=m.dept_id
     $zoneJoinSql
     $where
-    ORDER BY m.id DESC LIMIT ? OFFSET ?";
+    ORDER BY TRIM(m.full_name), m.id LIMIT ? OFFSET ?";
 $lp=$params; $lt=$types.'ii'; $lp[]=$perPage; $lp[]=$offset;
 $stmt=$conn->prepare($listSql); bindParams($stmt,$lt,$lp); $stmt->execute();
 $members=$stmt->get_result();
