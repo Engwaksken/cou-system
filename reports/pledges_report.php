@@ -22,6 +22,17 @@ if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from)) $from = date('Y-01-01');
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $to))   $to = date('Y-m-d');
 if ($from > $to) [$from, $to] = [$to, $from];
 
+// Overdue is not a saved status: it is a pledge past its due date that is not fully paid.
+$statuses = [
+    'Pending'   => "p.status='Pending'",
+    'Partial'   => "p.status='Partial'",
+    'Fulfilled' => "p.status='Fulfilled'",
+    'Overdue'   => "p.status IN ('Pending','Partial') AND p.due_date < CURDATE()",
+    'Cancelled' => "p.status='Cancelled'",
+];
+$status = is_string($_GET['status'] ?? null) && isset($statuses[$_GET['status']]) ? $_GET['status'] : '';
+$where = 'p.pledge_date BETWEEN ? AND ?' . ($status !== '' ? " AND {$statuses[$status]}" : '');
+
 $generated = date('d F Y, H:i');
 
 /* ========================
@@ -36,7 +47,7 @@ $stmt = $conn->prepare("
     FROM pledges p
     LEFT JOIN members m ON m.id = p.member_id
     LEFT JOIN projects pr ON pr.id = p.project_id
-    WHERE p.pledge_date BETWEEN ? AND ?
+    WHERE $where
     ORDER BY COALESCE(TRIM(p.pledge_no),'')='', TRIM(p.pledge_no) NOT REGEXP '^[0-9]+$', CAST(p.pledge_no AS UNSIGNED), p.pledge_no, p.pledge_date, p.id
 ");
 $stmt->bind_param("ss", $from, $to);
@@ -48,22 +59,24 @@ $rows = $stmt->get_result();
 ======================== */
 $statsStmt = $conn->prepare("
     SELECT 
-        COALESCE(SUM(amount_pledged),0) AS total_pledged,
-        COALESCE(SUM(amount_paid),0) AS total_paid
-    FROM pledges
-    WHERE pledge_date BETWEEN ? AND ?
+        COALESCE(SUM(p.amount_pledged),0) AS total_pledged,
+        COALESCE(SUM(p.amount_paid),0) AS total_paid
+    FROM pledges p
+    WHERE $where
 ");
 $statsStmt->bind_param("ss", $from, $to);
 $statsStmt->execute();
 $stats = $statsStmt->get_result()->fetch_assoc();
 $statsStmt->close();
 
-$counts = [
-    'pending'   => numRows("SELECT id FROM pledges WHERE status='Pending'"),
-    'partial'   => numRows("SELECT id FROM pledges WHERE status='Partial'"),
-    'fulfilled' => numRows("SELECT id FROM pledges WHERE status='Fulfilled'"),
-    'overdue'   => numRows("SELECT id FROM pledges WHERE status IN ('Pending','Partial') AND due_date < CURDATE()")
-];
+// How many pledges of each status there are between the dates.
+$countSql = [];
+foreach ($statuses as $name => $condition) $countSql[] = "COALESCE(SUM($condition),0) AS `$name`";
+$countStmt = $conn->prepare('SELECT ' . implode(', ', $countSql) . ' FROM pledges p WHERE p.pledge_date BETWEEN ? AND ?');
+$countStmt->bind_param('ss', $from, $to);
+$countStmt->execute();
+$counts = $countStmt->get_result()->fetch_assoc();
+$countStmt->close();
 
 $outstanding = $stats['total_pledged'] - $stats['total_paid'];
 
@@ -99,7 +112,7 @@ td{padding:4px;border-bottom:1px solid #eee}
     <?= fmtDate($from) ?> - <?= fmtDate($to) ?><br>
     <?= e($generated) ?>
   </div>
-  <h2>PLEDGES REPORT</h2>
+  <h2><?= $status !== '' ? e(strtoupper($status)) . ' ' : '' ?>PLEDGES REPORT</h2>
 </div>
 
 <table>
@@ -107,15 +120,22 @@ td{padding:4px;border-bottom:1px solid #eee}
 <tr><td>Paid</td><td class="r"><?= money($stats['total_paid']) ?></td></tr>
 <tr><td><strong>Outstanding</strong></td><td class="r"><?= money($outstanding) ?></td></tr>
 
+<?php if ($status !== ''): ?>
 <tr class="sec">
-<td>Pending: <?= $counts['pending'] ?></td>
-<td>Partial: <?= $counts['partial'] ?></td>
+<td><?= e($status) ?> pledges</td>
+<td class="r"><?= (int)$rows->num_rows ?></td>
+</tr>
+<?php else: ?>
+<tr class="sec">
+<td>Pending: <?= (int)$counts['Pending'] ?></td>
+<td>Partial: <?= (int)$counts['Partial'] ?></td>
 </tr>
 
 <tr class="sec">
-<td>Fulfilled: <?= $counts['fulfilled'] ?></td>
-<td>Overdue: <?= $counts['overdue'] ?></td>
+<td>Fulfilled: <?= (int)$counts['Fulfilled'] ?></td>
+<td>Overdue: <?= (int)$counts['Overdue'] ?></td>
 </tr>
+<?php endif; ?>
 </table>
 
 <table>
@@ -132,7 +152,7 @@ td{padding:4px;border-bottom:1px solid #eee}
 
 <?php while($r = $rows->fetch_assoc()):
     $bal = $r['amount_pledged'] - $r['amount_paid'];
-    $overdue = ($r['status'] != 'Fulfilled' && $r['due_date'] && $r['due_date'] < date('Y-m-d'));
+    $overdue = (in_array($r['status'], ['Pending', 'Partial'], true) && $r['due_date'] && $r['due_date'] < date('Y-m-d'));
 
     $cls = $r['status'] == 'Fulfilled' ? 'fulfilled' : ($overdue ? 'overdue' : 'pending');
 ?>
@@ -149,6 +169,7 @@ td{padding:4px;border-bottom:1px solid #eee}
 </td>
 </tr>
 <?php endwhile; ?>
+<?php if ($rows->num_rows === 0): ?><tr><td colspan="7">No pledges match these choices.</td></tr><?php endif; ?>
 
 </tbody>
 
@@ -189,7 +210,7 @@ if (isset($_GET['pdf'])) {
     $dompdf->loadHtml($html);
     $dompdf->render();
 
-    $dompdf->stream("Pledges_Report_" . date('Ymd') . ".pdf");
+    $dompdf->stream(($status !== '' ? $status . '_' : '') . "Pledges_Report_" . date('Ymd') . ".pdf");
     exit;
 }
 
@@ -211,13 +232,28 @@ include '../includes/sidebar.php';
 
 <div>
 <a href="index.php" class="btn btn-secondary mr-1"><i class="fas fa-arrow-left"></i> Back to Reports</a>
-<a href="?from=<?= e($from) ?>&to=<?= e($to) ?>&pdf=1" class="btn btn-danger">
+<a href="?from=<?= e($from) ?>&to=<?= e($to) ?><?= $status !== '' ? '&status=' . e($status) : '' ?>&pdf=1" class="btn btn-danger">
 PDF
 </a>
 </div>
 </div>
 
-<?php report_date_filter($from, $to); ?>
+<div class="filter-bar mb-3">
+    <form method="get" class="report-filter" autocomplete="off">
+        <label class="rf-wide" for="rfStatus">Status</label>
+        <select id="rfStatus" name="status" class="form-control" aria-label="Status">
+            <option value="">All statuses</option>
+            <?php foreach ($statuses as $name => $condition): ?><option value="<?= e($name) ?>"<?= $name === $status ? ' selected' : '' ?>><?= e($name) ?> (<?= (int)$counts[$name] ?>)</option><?php endforeach; ?>
+        </select>
+        <label class="rf-wide" for="rfFrom">From</label>
+        <input type="date" id="rfFrom" name="from" value="<?= e($from) ?>" class="form-control" aria-label="From">
+        <label class="rf-wide" for="rfTo">To</label>
+        <input type="date" id="rfTo" name="to" value="<?= e($to) ?>" class="form-control" aria-label="To">
+        <noscript><button class="btn btn-primary btn-sm">Show</button></noscript>
+        <strong class="report-filter-label" role="status"></strong>
+    </form>
+</div>
+<?php report_filter_assets(); ?>
 
 <div class="card">
 <div class="card-body p-0">
