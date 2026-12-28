@@ -69,6 +69,7 @@ try {
         case 'order_of_service': mapi_action_order_of_service($conn); break;
         case 'hymns':           mapi_action_hymns($conn); break;
         case 'hymn':            mapi_action_hymn($conn); break;
+        case 'hymn_texts':      mapi_action_hymn_texts($conn); break;
         case 'tips':            mapi_action_tips($conn); break;
         default:                mapi_fail(404, 'Unknown action.');
     }
@@ -904,13 +905,32 @@ function mapi_action_hymn(mysqli $conn): never
             FROM church_hymns WHERE id=? AND status='Published' LIMIT 1", 'i', [$id])
         : null;
     if (!$hymn) mapi_fail(404, 'That hymn is not available.');
+    mapi_ok(['hymn' => mapi_hymn_public($hymn)]);
+}
+
+/** Lyrics are only shown when a right to reproduce them was recorded. */
+function mapi_hymn_public(array $hymn): array
+{
     $hymn['id'] = (int)$hymn['id'];
-    // Lyrics are only shown when a right to reproduce them was recorded.
     if ($hymn['copyright_status'] === 'Not Entered' || trim((string)$hymn['lyrics']) === '') {
         $hymn['lyrics'] = null;
         $hymn['copyright_notice'] = null;
     }
-    mapi_ok(['hymn' => $hymn]);
+    return $hymn;
+}
+
+/** Every published song with its words, which the app keeps for offline. Sends nothing again while `version` is still current. */
+function mapi_action_hymn_texts(mysqli $conn): never
+{
+    mapi_auth($conn);
+    $items = mapi_table($conn, 'church_hymns')
+        ? array_map('mapi_hymn_public', mapi_rows($conn, "SELECT id, hymn_number, title, hymn_book, language, author, tune, theme, scripture_reference, study_notes,
+                lyrics, copyright_status, copyright_notice
+            FROM church_hymns WHERE status='Published' ORDER BY hymn_book, CAST(hymn_number AS UNSIGNED), hymn_number, title, id"))
+        : [];
+    $version = md5(serialize($items));
+    if (($_GET['version'] ?? '') === $version) mapi_ok(['unchanged' => true, 'version' => $version]);
+    mapi_ok(['version' => $version, 'items' => $items]);
 }
 
 function mapi_action_tips(mysqli $conn): never
