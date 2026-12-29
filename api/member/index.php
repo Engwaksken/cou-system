@@ -3,10 +3,11 @@ declare(strict_types=1);
 
 /**
  * Member mobile app API. Call as api/member/?action=<name>.
- * Sign in with a member number or pledge number and the member's portal password;
- * members who also hold another website role (leader, staff, admin) then enter a code emailed to them,
- * then send "Authorization: Bearer <token>" on every other request.
- * Members can only read their own records and published church content.
+ * Every active website user can sign in with a member number, pledge number, username or email and their
+ * website password. Plain members go straight in; anyone else (leaders, staff, admins, and logins without a
+ * member record) then enters a code emailed to them. Send "Authorization: Bearer <token>" on every other request.
+ * Members can only read their own records and published church content; users without a member record
+ * (member_id 0) read the published content only.
  */
 
 require_once __DIR__ . '/../../config/config.php';
@@ -87,7 +88,7 @@ function mapi_action_login(mysqli $conn): never
     $identifier = mapi_str($input, 'identifier', 190);
     $password = (string)($input['password'] ?? '');
     $device = mapi_str($input, 'device_name', 120);
-    if ($identifier === '' || $password === '') mapi_fail(422, 'Enter your member number or pledge number, and your password.');
+    if ($identifier === '' || $password === '') mapi_fail(422, 'Enter your member number, pledge number, username or email, and your password.');
 
     $key = mb_substr(mb_strtolower($identifier), 0, 80);
     if (mapi_is_locked($conn, $key)) mapi_fail(429, 'Too many failed attempts. Please wait ' . MAPI_LOCK_MINUTES . ' minutes and try again.');
@@ -99,14 +100,18 @@ function mapi_action_login(mysqli $conn): never
     }
     $userId = (int)$match['user']['id'];
     $memberId = mapi_member_id_for_user($conn, $userId);
-    if ($memberId <= 0) mapi_fail(403, 'This app is for church members. Please use the church website.');
+    $role = (string)(mapi_row($conn, 'SELECT role FROM users WHERE id=? LIMIT 1', 'i', [$userId])['role'] ?? '');
+    // A deactivated member does not come back in as a user without a member record.
+    if ($memberId <= 0 && !mapi_has_other_role($role) && mapi_row($conn, 'SELECT id FROM members WHERE user_id=? LIMIT 1', 'i', [$userId])) {
+        mapi_fail(403, 'Your membership is not active. Please contact the church office.');
+    }
     // Versions of the app without the "Create your password" page would leave the member stuck.
     if ($match['default'] && empty($input['can_create_password'])) {
         mapi_fail(403, 'This is your first sign-in. Please update the app, or sign in on the church website to create your password.');
     }
     mapi_clear_failures($conn, $key);
 
-    if (str_starts_with($password, 'Change@')) {
+    if ($memberId > 0 && str_starts_with($password, 'Change@')) {
         $memberNo = (string)(mapi_row($conn, 'SELECT member_no FROM members WHERE id=? LIMIT 1', 'i', [$memberId])['member_no'] ?? '');
         $base = 'Change@' . preg_replace('/\D+/', '', $memberNo);
         if (in_array($password, [$base, $base . '@1234', $base . '1234'], true)) {
@@ -115,9 +120,8 @@ function mapi_action_login(mysqli $conn): never
     }
 
     if ($match['default']) login_require_change($conn, $userId);
-    // Plain members sign straight in; members who also hold another role confirm with an emailed code.
-    $role = (string)(mapi_row($conn, 'SELECT role FROM users WHERE id=? LIMIT 1', 'i', [$userId])['role'] ?? '');
-    if (mapi_has_other_role($role)) {
+    // Plain members sign straight in; everyone else confirms with an emailed code, as on the website.
+    if ($memberId <= 0 || mapi_has_other_role($role)) {
         $pending = mapi_start_login_code($conn, $userId, $memberId, $device);
         mapi_ok([
             'requires_code' => true,
@@ -145,7 +149,7 @@ function mapi_signed_in(mysqli $conn, int $userId, int $memberId, string $device
     ]);
 }
 
-/** Second step of a sign-in for members with another role: the emailed code. */
+/** Second step of a sign-in for anyone who is not a plain member: the emailed code. */
 function mapi_action_verify_login_code(mysqli $conn): never
 {
     mapi_require_method('POST');
@@ -267,17 +271,17 @@ function mapi_action_change_password(mysqli $conn): never
 }
 
 /**
- * Sends a 6-digit reset code to the phone and email on file for a membership number.
- * The reply is the same whether or not the number matched, so it cannot be used to find valid numbers.
+ * Sends a 6-digit reset code to the phone and email on file for a member number, pledge number, username or email.
+ * The reply is the same whether or not it matched, so it cannot be used to find valid accounts.
  */
 function mapi_action_forgot_password(mysqli $conn): never
 {
     mapi_require_method('POST');
     if (!mapi_table($conn, 'member_api_password_resets')) mapi_fail(503, 'Password reset is not set up yet. Please contact the church office.');
-    $identifier = mapi_str(mapi_input(), 'identifier', 80);
-    if ($identifier === '') mapi_fail(422, 'Enter your member number or pledge number.');
+    $identifier = mapi_str(mapi_input(), 'identifier', 190);
+    if ($identifier === '') mapi_fail(422, 'Enter your member number, pledge number, username or email.');
 
-    $key = mb_strtolower($identifier);
+    $key = mb_substr(mb_strtolower($identifier), 0, 80);
     $ip = mapi_client_ip();
     $since = date('Y-m-d H:i:s', time() - 3600);
     $byIdentifier = mapi_row($conn, 'SELECT COUNT(*) c FROM member_api_password_resets WHERE identifier=? AND created_at>=?', 'ss', [$key, $since]);
@@ -286,7 +290,7 @@ function mapi_action_forgot_password(mysqli $conn): never
         mapi_fail(429, 'Too many reset requests. Please wait an hour and try again, or contact the church office.');
     }
 
-    $account = mapi_find_member_account($conn, $identifier);
+    $account = mapi_find_account($conn, $identifier);
     $userId = $account ? (int)$account['user_id'] : null;
     $code = (string)random_int(100000, 999999);
     $codeHash = $account ? password_hash($code, PASSWORD_DEFAULT) : null;
@@ -313,28 +317,28 @@ function mapi_action_forgot_password(mysqli $conn): never
         }
     }
     mapi_ok([
-        'message' => 'If this number belongs to an active member with a phone number or email on file, a 6-digit code has been sent. '
+        'message' => 'If these details belong to an active account with a phone number or email on file, a 6-digit code has been sent. '
             . 'It expires in ' . MAPI_RESET_CODE_MINUTES . ' minutes. If nothing arrives, contact the church office.',
         'expires_in_minutes' => MAPI_RESET_CODE_MINUTES,
     ]);
 }
 
-/** Sets a new password with a code from forgot_password, and signs the member out of the app everywhere. */
+/** Sets a new password with a code from forgot_password, and signs the account out of the app everywhere. */
 function mapi_action_reset_password(mysqli $conn): never
 {
     mapi_require_method('POST');
     if (!mapi_table($conn, 'member_api_password_resets')) mapi_fail(503, 'Password reset is not set up yet. Please contact the church office.');
     $input = mapi_input();
-    $identifier = mapi_str($input, 'identifier', 80);
+    $identifier = mapi_str($input, 'identifier', 190);
     $code = mapi_str($input, 'code', 10);
     $new = (string)($input['new_password'] ?? '');
     $confirm = (string)($input['confirm_password'] ?? '');
-    if ($identifier === '' || $code === '') mapi_fail(422, 'Enter your member number or pledge number and the code you received.');
+    if ($identifier === '' || $code === '') mapi_fail(422, 'Enter your sign-in details and the code you received.');
 
-    $key = mb_strtolower($identifier);
+    $key = mb_substr(mb_strtolower($identifier), 0, 80);
     if (mapi_is_locked($conn, $key)) mapi_fail(429, 'Too many failed attempts. Please wait ' . MAPI_LOCK_MINUTES . ' minutes and try again.');
 
-    $account = mapi_find_member_account($conn, $identifier);
+    $account = mapi_find_account($conn, $identifier);
     $reset = $account ? mapi_row(
         $conn,
         'SELECT id, code_hash FROM member_api_password_resets
@@ -395,6 +399,7 @@ function mapi_require_notifications(mysqli $conn): void
 function mapi_action_notification_settings(mysqli $conn): never
 {
     $auth = mapi_auth($conn);
+    mapi_require_member($auth, 'Notification settings are for member accounts.');
     mapi_require_notifications($conn);
     $prefs = mn_prefs($conn, $auth['member_id']);
     $categories = [];
@@ -412,6 +417,7 @@ function mapi_action_update_notification_settings(mysqli $conn): never
 {
     mapi_require_method('POST');
     $auth = mapi_auth($conn);
+    mapi_require_member($auth, 'Notification settings are for member accounts.');
     mapi_require_notifications($conn);
     $input = mapi_input();
     $settings = $input['settings'] ?? null;
@@ -431,6 +437,7 @@ function mapi_action_register_device(mysqli $conn): never
 {
     mapi_require_method('POST');
     $auth = mapi_auth($conn);
+    if ($auth['member_id'] <= 0) mapi_ok(['message' => 'Push notifications are sent to member accounts.']);
     mapi_require_notifications($conn);
     $input = mapi_input();
     $token = mapi_str($input, 'fcm_token', 255);
@@ -446,6 +453,7 @@ function mapi_action_register_device(mysqli $conn): never
 function mapi_action_notifications(mysqli $conn): never
 {
     $auth = mapi_auth($conn);
+    if ($auth['member_id'] <= 0) mapi_ok(['items' => [], 'unread' => 0]);
     mapi_require_notifications($conn);
     $items = mapi_rows($conn, "SELECT id, category, title, body, created_at, read_at FROM member_notifications
         WHERE member_id=? AND ref_key NOT LIKE 'tithe:%' AND ref_key NOT LIKE 'thanksgiving:%' AND category<>'prayer' ORDER BY id DESC LIMIT 100", 'i', [$auth['member_id']]);
@@ -462,6 +470,7 @@ function mapi_action_mark_notifications_read(mysqli $conn): never
 {
     mapi_require_method('POST');
     $auth = mapi_auth($conn);
+    if ($auth['member_id'] <= 0) mapi_ok(['message' => 'Marked as read.']);
     mapi_require_notifications($conn);
     mn_exec($conn, 'UPDATE member_notifications SET read_at=NOW() WHERE member_id=? AND read_at IS NULL', 'i', [$auth['member_id']]);
     mapi_ok(['message' => 'Marked as read.']);
@@ -485,6 +494,7 @@ function mapi_action_update_profile(mysqli $conn): never
 {
     mapi_require_method('POST');
     $auth = mapi_auth($conn);
+    mapi_require_member($auth, 'Your details are managed on the church website.');
     $input = mapi_input();
     $email = mb_strtolower(mapi_str($input, 'email', 120));
     $phone = mapi_str($input, 'phone', 25);
@@ -543,6 +553,7 @@ function mapi_action_update_photo(mysqli $conn): never
 {
     mapi_require_method('POST');
     $auth = mapi_auth($conn);
+    mapi_require_member($auth, 'Profile photos are for member accounts.');
     if (!mapi_column($conn, 'members', 'photo')) mapi_fail(422, 'Profile photos are not available.');
     $photo = $_FILES['photo'] ?? null;
     if (!is_array($photo) || ($photo['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
@@ -586,7 +597,7 @@ function mapi_action_dashboard(mysqli $conn): never
     $auth = mapi_auth($conn);
     $memberId = $auth['member_id'];
     $pledges = ['total_pledged' => 0.0, 'total_paid' => 0.0, 'balance' => 0.0, 'open' => 0];
-    if (mapi_table($conn, 'pledges')) {
+    if ($memberId > 0 && mapi_table($conn, 'pledges')) {
         $row = mapi_row($conn, "SELECT COALESCE(SUM(amount_pledged),0) pledged, COALESCE(SUM(amount_paid),0) paid,
                 SUM(status IN ('Pending','Partial')) open_count
             FROM pledges WHERE member_id=? AND status<>'Cancelled'", 'i', [$memberId]);
@@ -594,7 +605,7 @@ function mapi_action_dashboard(mysqli $conn): never
             'balance' => max(0, (float)$row['pledged'] - (float)$row['paid']), 'open' => (int)$row['open_count']];
     }
     mapi_ok([
-        'member' => mapi_member_profile($conn, $memberId),
+        'member' => mapi_profile($conn, $auth['user_id'], $memberId),
         'verses' => mc_dashboard_verses($conn, 3),
         'word_reading' => mc_word_reading($conn, $memberId),
         'word_amen' => mc_word_amen($conn, $memberId),
@@ -800,6 +811,7 @@ function mapi_action_giving(mysqli $conn): never
 function mapi_action_pledges(mysqli $conn): never
 {
     $auth = mapi_auth($conn);
+    mapi_require_member($auth, 'My pledges is for member accounts.');
     if (!mapi_table($conn, 'pledges')) mapi_ok(['items' => []]);
     $projectJoin = mapi_table($conn, 'projects') ? 'LEFT JOIN projects pr ON pr.id=p.project_id' : '';
     $projectName = $projectJoin ? 'pr.name' : 'NULL';

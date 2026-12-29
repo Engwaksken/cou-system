@@ -2,8 +2,8 @@
 declare(strict_types=1);
 
 /**
- * Sign-in codes for the mobile app API. A member whose login also holds another website role
- * (leader, staff, admin) confirms each sign-in with a 6-digit code emailed to them.
+ * Sign-in codes for the mobile app API. Anyone who is not a plain member (leaders, staff, admins, and logins
+ * without a member record) confirms each sign-in with a 6-digit code emailed to them.
  * Table: database/mobile_app_login_codes.sql (member_api_login_codes).
  */
 

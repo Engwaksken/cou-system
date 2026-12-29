@@ -164,6 +164,27 @@ function mapi_find_member_account(mysqli $conn, string $identifier): ?array
     return count($rows) === 1 ? $rows[0] : null;
 }
 
+/**
+ * Active account for a password reset: a member number or pledge number first, otherwise the website username or
+ * email of any active user. member_id is 0 when the user has no active member record. Null when nothing matches,
+ * or when the value matches more than one account.
+ */
+function mapi_find_account(mysqli $conn, string $identifier): ?array
+{
+    $member = mapi_find_member_account($conn, $identifier);
+    if ($member) return $member;
+    $rows = mapi_rows(
+        $conn,
+        "SELECT id AS user_id, password FROM users
+         WHERE (username=? OR email=?) AND LOWER(TRIM(COALESCE(status,'Active')))='active'
+         LIMIT 2",
+        'ss',
+        [$identifier, $identifier]
+    );
+    if (count($rows) !== 1) return null;
+    return $rows[0] + ['member_id' => mapi_member_id_for_user($conn, (int)$rows[0]['user_id'])];
+}
+
 /** The user's active member record, or 0 when there is none. */
 function mapi_member_id_for_user(mysqli $conn, int $userId): int
 {
@@ -195,8 +216,9 @@ function mapi_bearer_token(): string
 }
 
 /**
- * The signed-in member for this request, or a 401 response. The member and their
- * login must still be active, so deactivating either ends app access immediately.
+ * The signed-in account for this request, or a 401 response. The login (and the member record, for members)
+ * must still be active, so deactivating either ends app access immediately.
+ * Users without a member record have member_id 0.
  */
 function mapi_auth(mysqli $conn): array
 {
@@ -208,10 +230,10 @@ function mapi_auth(mysqli $conn): array
         "SELECT t.id AS token_id, t.user_id, t.member_id
          FROM member_api_tokens t
          JOIN users u ON u.id=t.user_id
-         JOIN members m ON m.id=t.member_id AND m.user_id=t.user_id
+         LEFT JOIN members m ON m.id=t.member_id AND m.user_id=t.user_id
          WHERE t.token_hash=? AND t.revoked_at IS NULL AND t.expires_at>NOW()
            AND LOWER(TRIM(COALESCE(u.status,'Active')))='active'
-           AND LOWER(TRIM(COALESCE(m.status,'Active')))='active'
+           AND (t.member_id=0 OR (m.id IS NOT NULL AND LOWER(TRIM(COALESCE(m.status,'Active')))='active'))
          LIMIT 1",
         's',
         [$hash]
@@ -299,22 +321,29 @@ function mapi_new_password_errors(string $new, string $confirm, string $currentH
     return $errors;
 }
 
+/** Name, email and phone on a website login, blank when missing. */
+function mapi_user_contact(mysqli $conn, int $userId): array
+{
+    $cols = [];
+    foreach (['full_name', 'email', 'phone'] as $col) $cols[] = mapi_column($conn, 'users', $col) ? "`$col`" : "NULL AS `$col`";
+    $user = mapi_row($conn, 'SELECT ' . implode(', ', $cols) . ' FROM users WHERE id=? LIMIT 1', 'i', [$userId]) ?? [];
+    return array_map(static fn($v) => trim((string)$v), $user + ['full_name' => '', 'email' => '', 'phone' => '']);
+}
+
 /* ------------------------------------------------------------------ password reset */
 
-/** Phone and email to send a reset code to; members' own details first, then the login's email. */
+/** Phone and email to send a reset code to; members' own details first, then the login's. */
 function mapi_reset_contacts(mysqli $conn, int $memberId, int $userId): array
 {
     $cols = [];
     foreach (['full_name', 'phone', 'email'] as $col) $cols[] = mapi_column($conn, 'members', $col) ? "`$col`" : "NULL AS `$col`";
     $member = mapi_row($conn, 'SELECT ' . implode(', ', $cols) . ' FROM members WHERE id=? LIMIT 1', 'i', [$memberId]) ?? [];
     $email = trim((string)($member['email'] ?? ''));
-    if (!filter_var($email, FILTER_VALIDATE_EMAIL) && mapi_column($conn, 'users', 'email')) {
-        $user = mapi_row($conn, 'SELECT email FROM users WHERE id=? LIMIT 1', 'i', [$userId]);
-        $email = trim((string)($user['email'] ?? ''));
-    }
+    $user = mapi_user_contact($conn, $userId);
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) $email = $user['email'];
     return [
-        'name' => trim((string)($member['full_name'] ?? '')) ?: 'Member',
-        'phone' => trim((string)($member['phone'] ?? '')),
+        'name' => trim((string)($member['full_name'] ?? '')) ?: ($user['full_name'] ?: 'Member'),
+        'phone' => trim((string)($member['phone'] ?? '')) ?: $user['phone'],
         'email' => filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : '',
     ];
 }
@@ -369,9 +398,21 @@ function mapi_account(mysqli $conn, int $userId, int $memberId): array
     ];
 }
 
-/** The member's profile; only the name until they have confirmed who they are and created their own password. */
+/**
+ * The member's profile; only the name until they have confirmed who they are and created their own password.
+ * For a user without a member record, the login's own name and contact details in the same shape.
+ */
 function mapi_profile(mysqli $conn, int $userId, int $memberId): array
 {
+    if ($memberId <= 0) {
+        $user = mapi_user_contact($conn, $userId);
+        $hide = login_must_change($conn, $userId);
+        return [
+            'id' => 0, 'member_no' => null, 'full_name' => mapi_account($conn, $userId, 0)['full_name'], 'pledge_no' => null,
+            'service_attended' => null, 'gender' => null, 'phone' => $hide ? null : ($user['phone'] ?: null),
+            'email' => $hide ? null : ($user['email'] ?: null), 'address' => null, 'joined_date' => null, 'department' => null, 'photo_url' => null,
+        ];
+    }
     $profile = mapi_member_profile($conn, $memberId);
     if (!login_must_change($conn, $userId)) return $profile;
     return ['full_name' => $profile['full_name'], 'id' => $profile['id']] + array_fill_keys(array_keys($profile), null);
