@@ -37,6 +37,7 @@ try {
         case 'verify_login_code': mapi_action_verify_login_code($conn); break;
         case 'resend_login_code': mapi_action_resend_login_code($conn); break;
         case 'logout':          mapi_action_logout($conn); break;
+        case 'branding':        mapi_action_branding($conn); break;
         case 'me':              mapi_action_me($conn); break;
         case 'change_password': mapi_action_change_password($conn); break;
         case 'forgot_password': mapi_action_forgot_password($conn); break;
@@ -150,6 +151,20 @@ function mapi_signed_in(mysqli $conn, int $userId, int $memberId, string $device
     ]);
 }
 
+/** Public branding used before sign-in. */
+function mapi_action_branding(mysqli $conn): never
+{
+    $logo = mapi_setting($conn, 'site_logo', mapi_setting($conn, 'logo', ''));
+    if ($logo !== '' && !preg_match('#^https?://#i', $logo) && defined('BASE_URL')) $logo = rtrim(BASE_URL, '/') . '/' . ltrim($logo, '/');
+    mapi_ok(['church' => [
+        'name' => mapi_setting($conn, 'site_name', 'Rongoro COU'),
+        'subtitle' => mapi_setting($conn, 'site_subtitle', ''),
+        'logo_url' => $logo,
+        'background_url' => site_background_url('app'),
+        'background_fade' => site_background_fade(),
+    ]]);
+}
+
 /** Second step of a sign-in for anyone who is not a plain member: the emailed code. */
 function mapi_action_verify_login_code(mysqli $conn): never
 {
@@ -221,8 +236,7 @@ function mapi_action_me(mysqli $conn): never
     mapi_ok([
         'member' => mapi_profile($conn, $auth['user_id'], $auth['member_id']),
         'account' => mapi_account($conn, $auth['user_id'], $auth['member_id']),
-        'church' => ['name' => mapi_setting($conn, 'site_name', 'Rongoro COU'), 'logo_url' => $logo,
-            'background_url' => site_background_url('app'), 'background_fade' => site_background_fade()],
+        'church' => ['name' => mapi_setting($conn, 'site_name', 'Rongoro COU'), 'logo_url' => $logo],
     ]);
 }
 
