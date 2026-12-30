@@ -5,6 +5,7 @@ require_once __DIR__ . '/config/config.php';
 require_once __DIR__ . '/config/db.php';
 require_once __DIR__ . '/includes/password-reset.php';
 require_once __DIR__ . '/includes/site-fonts.php';
+require_once __DIR__ . '/includes/site-background.php';
 
 if (isset($_SESSION['user_id'])) {
     redirect(BASE_URL . 'dashboard.php');
@@ -70,7 +71,7 @@ $csrfToken = login_csrf_token();
 .password-toggle-btn { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: #6b7280; cursor: pointer; }
 .password-toggle-btn:hover, .password-toggle-btn:focus-visible { color: var(--primary); outline: none; }
 </style>
-<?= site_font_css() ?></head>
+<?= site_font_css() . site_background_css() ?></head>
 
 <body>
 <div class="login-page">

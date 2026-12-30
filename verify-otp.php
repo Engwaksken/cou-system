@@ -148,7 +148,7 @@ $secondsRemaining = max(0, $expiresAt - time());
 }
 .otp-link-button:hover { text-decoration: underline; }
 </style>
-</head>
+<?php require_once __DIR__ . '/includes/site-background.php'; echo site_background_css(); ?></head>
 
 <body>
 <div class="login-page">

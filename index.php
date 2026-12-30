@@ -6,6 +6,7 @@ require_once __DIR__ . '/config/db.php';
 require_once __DIR__ . '/includes/login.php';
 require_once __DIR__ . '/includes/app-links.php';
 require_once __DIR__ . '/includes/site-fonts.php';
+require_once __DIR__ . '/includes/site-background.php';
 
 if (isset($_SESSION['user_id'])) {
     redirect(BASE_URL . 'dashboard.php');
@@ -84,7 +85,7 @@ $csrfToken = login_csrf_token();
   outline: none;
 }
 </style>
-<?= site_font_css() ?>
+<?= site_font_css() . site_background_css() ?>
 </head>
 
 <body>

@@ -7,6 +7,7 @@ try {
     require_once '../config/config.php';
     require_permission_json('settings.manage');
     require_once '../includes/site-fonts.php';
+    require_once '../includes/site-background.php';
     if (!isset($conn) || !($conn instanceof mysqli)) { throw new Exception('Database connection not found.'); }
     $conn->set_charset('utf8mb4');
     while (ob_get_level() > 1) { ob_end_clean(); }
@@ -60,6 +61,32 @@ try {
             st_json(['success'=>true,'message'=>'Theme colours and fonts saved successfully.','reload'=>true]);
         }
         st_json(['success'=>true,'message'=>'Branding and theme colors saved successfully.']);
+    }
+
+    if ($action === 'save_backgrounds') {
+        if (!hash_equals((string)($_SESSION['csrf_token'] ?? ''), (string)($_POST['csrf_token'] ?? '')) || empty($_SESSION['csrf_token'])) st_json(['success'=>false,'message'=>'This page has expired. Refresh it and try again.']);
+        st_ensure_site($conn);
+        $names = ['web_background' => 'website', 'app_background' => 'mobile app'];
+        // Check both pictures before saving either.
+        foreach ($names as $field => $name) {
+            $error = (int)($_FILES[$field]['error'] ?? UPLOAD_ERR_NO_FILE);
+            if ($error === UPLOAD_ERR_NO_FILE) continue;
+            if (in_array($error, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) || (int)$_FILES[$field]['size'] > 3 * 1024 * 1024) st_json(['success'=>false,'message'=>"The $name picture is too large. Choose one of 3 MB or less."]);
+            if ($error !== UPLOAD_ERR_OK) st_json(['success'=>false,'message'=>"The $name picture could not be uploaded. Please try again."]);
+            $info = @getimagesize((string)$_FILES[$field]['tmp_name']);
+            $types = [IMAGETYPE_PNG => ['png'], IMAGETYPE_JPEG => ['jpg', 'jpeg'], IMAGETYPE_WEBP => ['webp']];
+            $ext = strtolower(pathinfo((string)$_FILES[$field]['name'], PATHINFO_EXTENSION));
+            if (!$info || !in_array($ext, $types[$info[2]] ?? [], true)) st_json(['success'=>false,'message'=>"The $name picture must be a PNG, JPG or WebP image."]);
+            if ($info[0] > 5000 || $info[1] > 5000) st_json(['success'=>false,'message'=>"The $name picture is too big ({$info[0]} x {$info[1]}). Use at most 5000 pixels each way."]);
+        }
+        foreach ($names as $field => $name) {
+            $path = st_upload($field, ['png', 'jpg', 'jpeg', 'webp'], 3 * 1024 * 1024);
+            if ($path !== null) st_save_setting($conn, $field, $path);
+            elseif (($_POST['remove_' . $field] ?? '') === '1') st_save_setting($conn, $field, '');
+        }
+        $fade = (int)($_POST['background_fade'] ?? 75);
+        st_save_setting($conn, 'background_fade', (string)(isset(site_background_fades()[$fade]) ? $fade : 75));
+        st_json(['success'=>true,'message'=>'Background graphics saved.','reload'=>true]);
     }
 
     if ($action === 'save_email') {

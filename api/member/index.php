@@ -18,6 +18,7 @@ require_once __DIR__ . '/../../includes/notebook-functions.php';
 require_once __DIR__ . '/../../includes/member-login.php';
 require_once __DIR__ . '/_lib.php';
 require_once __DIR__ . '/_auth.php';
+require_once __DIR__ . '/../../includes/site-background.php';
 require_once __DIR__ . '/../../includes/member-fields.php';
 require_once __DIR__ . '/../../includes/pledge-types.php';
 require_once __DIR__ . '/../../includes/member-notify.php';
@@ -220,7 +221,8 @@ function mapi_action_me(mysqli $conn): never
     mapi_ok([
         'member' => mapi_profile($conn, $auth['user_id'], $auth['member_id']),
         'account' => mapi_account($conn, $auth['user_id'], $auth['member_id']),
-        'church' => ['name' => mapi_setting($conn, 'site_name', 'Rongoro COU'), 'logo_url' => $logo],
+        'church' => ['name' => mapi_setting($conn, 'site_name', 'Rongoro COU'), 'logo_url' => $logo,
+            'background_url' => site_background_url('app'), 'background_fade' => site_background_fade()],
     ]);
 }
 

@@ -308,7 +308,7 @@ if($_SERVER['REQUEST_METHOD']==='POST' && !$invalidInvite){
 @media(max-width:680px){.reg-grid{grid-template-columns:1fr}.reg-span-2{grid-column:span 1}.reg-body{padding:18px}.reg-head{padding:18px}.reg-brand h1{font-size:23px}}
 </style>
 <link rel="stylesheet" href="../assets/css/form-tabs.css">
-</head>
+<?php require_once __DIR__ . '/../includes/site-background.php'; echo site_background_css(); ?></head>
 <body>
 <div class="reg-page"><div class="reg-wrap">
     <div class="reg-brand">

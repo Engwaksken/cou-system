@@ -765,6 +765,57 @@ $activeTab = in_array($requestedTab, $allowedTabs, true)
                             </button>
                         </div>
                     </form>
+
+                    <form id="backgroundForm" enctype="multipart/form-data" autocomplete="off" style="margin-top:32px">
+                        <input type="hidden" name="csrf_token" value="<?= st_h($csrfToken) ?>">
+                        <input type="hidden" name="action" value="save_backgrounds">
+
+                        <div id="backgroundAlert" class="ajax-alert" role="status"></div>
+
+                        <div class="settings-card-header">
+                            <div>
+                                <h3><i class="fas fa-image"></i> Background Graphics</h3>
+                                <p class="settings-card-subtitle">
+                                    The picture behind every page of the website and the mobile app. Without one, the standard sun rays, crosses and hills are shown.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="settings-form-grid">
+                            <?php foreach ([
+                                'web' => ['Website Background', 'Wide picture, about 1920 × 1080 pixels.'],
+                                'app' => ['Mobile App Background', 'Tall picture, about 1080 × 2340 pixels. Phones need an app version that supports this.'],
+                            ] as $for => [$label, $size]): $backgroundUrl = site_background_url($for); ?>
+                            <div class="settings-form-group">
+                                <label for="<?= $for ?>Background"><?= $label ?></label>
+                                <input type="file" id="<?= $for ?>Background" name="<?= $for ?>_background" class="form-control" accept="image/png,image/jpeg,image/webp" data-background-input="<?= $for ?>BackgroundPreview">
+                                <span class="settings-form-help"><?= $size ?> PNG, JPG or WebP, maximum 3 MB.</span>
+                                <img id="<?= $for ?>BackgroundPreview" src="<?= st_h($backgroundUrl) ?>" alt="<?= $label ?> preview" style="height:180px;max-width:100%;width:auto;object-fit:contain;border-radius:12px;margin-top:10px" <?= $backgroundUrl === '' ? 'hidden' : '' ?>>
+                                <?php if ($backgroundUrl !== ''): ?>
+                                <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-weight:500">
+                                    <input type="checkbox" name="remove_<?= $for ?>_background" value="1" style="width:auto;flex:none;margin:0"> Remove and use the standard graphics
+                                </label>
+                                <?php endif; ?>
+                            </div>
+                            <?php endforeach; ?>
+
+                            <div class="settings-form-group">
+                                <label for="backgroundFade">Fade Uploaded Pictures</label>
+                                <select id="backgroundFade" name="background_fade" class="form-control">
+                                    <?php foreach (site_background_fades() as $percent => $label): ?>
+                                        <option value="<?= $percent ?>" <?= site_background_fade() === $percent ? 'selected' : '' ?>><?= st_h($label) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <span class="settings-form-help">Fading keeps the text on the page easy to read.</span>
+                            </div>
+                        </div>
+
+                        <div class="settings-actions">
+                            <button type="submit" class="btn btn-primary" id="saveBackgroundBtn">
+                                <i class="fas fa-save"></i> Save Background Graphics
+                            </button>
+                        </div>
+                    </form>
                 </section>
 
                 <!-- Email Tab -->
@@ -1403,6 +1454,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const formMap = [
         ['generalForm', 'generalAlert', 'saveGeneralBtn'],
         ['appearanceForm', 'appearanceAlert', 'saveAppearanceBtn'],
+        ['backgroundForm', 'backgroundAlert', 'saveBackgroundBtn'],
         ['emailForm', 'emailAlert', 'saveEmailBtn'],
         ['smsForm', 'smsAlert', 'saveSmsBtn'],
         ['pushForm', 'pushAlert', 'savePushBtn'],
@@ -1515,6 +1567,18 @@ document.addEventListener('DOMContentLoaded', function () {
         'faviconPreviewImage',
         'settings-favicon-preview'
     );
+
+    document.querySelectorAll('[data-background-input]').forEach(function (input) {
+        const preview = document.getElementById(input.dataset.backgroundInput);
+        const saved = preview.getAttribute('src');
+
+        input.addEventListener('change', function () {
+            if (preview.src.startsWith('blob:')) URL.revokeObjectURL(preview.src);
+            const file = input.files[0];
+            preview.src = file ? URL.createObjectURL(file) : saved;
+            preview.hidden = !file && !saved;
+        });
+    });
 
     const primaryColor = document.getElementById('primaryColor');
     const secondaryColor = document.getElementById('secondaryColor');

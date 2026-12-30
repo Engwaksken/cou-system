@@ -306,7 +306,7 @@ if ($prefillVisitor) {
         .pr-check{display:flex;align-items:flex-start;gap:9px;padding:10px 0}.pr-check input{margin-top:3px}
     </style>
 <link rel="stylesheet" href="../assets/css/form-tabs.css">
-</head>
+<?php require_once __DIR__ . '/../includes/site-background.php'; echo site_background_css(); ?></head>
 <body>
 <div class="pr-wrap">
     <div class="pr-card">

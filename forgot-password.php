@@ -5,6 +5,7 @@ require_once __DIR__ . '/config/config.php';
 require_once __DIR__ . '/config/db.php';
 require_once __DIR__ . '/includes/password-reset.php';
 require_once __DIR__ . '/includes/site-fonts.php';
+require_once __DIR__ . '/includes/site-background.php';
 
 if (isset($_SESSION['user_id'])) {
     redirect(BASE_URL . 'dashboard.php');
@@ -50,7 +51,7 @@ $csrfToken = login_csrf_token();
 .auth-back { display: inline-flex; align-items: center; gap: 6px; margin-top: 16px; color: var(--primary); font-size: 13px; font-weight: 600; text-decoration: none; }
 .auth-back:hover { text-decoration: underline; }
 </style>
-<?= site_font_css() ?></head>
+<?= site_font_css() . site_background_css() ?></head>
 
 <body>
 <div class="login-page">
