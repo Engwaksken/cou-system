@@ -7,6 +7,7 @@ declare(strict_types=1);
  * Tables: database/faith_growth.sql. Every member sees the same content, whatever they give.
  */
 require_once __DIR__ . '/member-content-functions.php';
+require_once __DIR__ . '/voice-notes.php';
 
 /** Kinds of faith content. 'dated' ones belong to a day or week; the others are lessons of a series. */
 const FAITH_TYPES = [
@@ -58,7 +59,7 @@ function fw_testimonies(mysqli $conn, int $memberId, int $limit = 50): array
     if (!access_table_exists($conn, 'member_testimonies')) return [];
     $items = [];
     foreach ($conn->query("SELECT t.*, m.full_name FROM member_testimonies t JOIN members m ON m.id=t.member_id WHERE t.status='Approved' ORDER BY t.reviewed_at DESC, t.id DESC LIMIT $limit") as $row) {
-        $items[] = ['id' => (int)$row['id'], 'title' => $row['title'], 'body' => $row['body'], 'by' => fw_name($row), 'date' => substr((string)($row['reviewed_at'] ?? $row['created_at']), 0, 10)];
+        $items[] = ['id' => (int)$row['id'], 'title' => $row['title'], 'body' => $row['body'], 'by' => fw_name($row), 'date' => substr((string)($row['reviewed_at'] ?? $row['created_at']), 0, 10), 'voice_seconds' => fw_voice_seconds($row)];
     }
     return fw_with_amens($conn, $memberId, 'testimony', $items);
 }
@@ -70,7 +71,7 @@ function fw_prayer_list(mysqli $conn, int $memberId, int $limit = 50): array
     $items = [];
     foreach ($conn->query("SELECT r.*, m.full_name FROM member_prayer_requests r JOIN members m ON m.id=r.member_id
             WHERE r.share_with='Church' AND r.on_wall=1 AND r.status IN ('Praying','Answered') ORDER BY r.status='Answered', r.reviewed_at DESC, r.id DESC LIMIT $limit") as $row) {
-        $items[] = ['id' => (int)$row['id'], 'title' => $row['title'], 'body' => $row['body'], 'by' => fw_name($row), 'date' => substr((string)$row['created_at'], 0, 10), 'answered' => $row['status'] === 'Answered'];
+        $items[] = ['id' => (int)$row['id'], 'title' => $row['title'], 'body' => $row['body'], 'by' => fw_name($row), 'date' => substr((string)$row['created_at'], 0, 10), 'answered' => $row['status'] === 'Answered', 'voice_seconds' => fw_voice_seconds($row)];
     }
     return fw_with_amens($conn, $memberId, 'request', $items);
 }
@@ -83,32 +84,69 @@ function fw_mine(mysqli $conn, int $memberId, string $kind): array
     $says = $kind === 'testimony' ? ['Pending' => 'Waiting for a leader', 'Approved' => 'Shared with the church', 'Declined' => 'Not shared']
         : ['Pending' => 'Sent to the church leaders', 'Praying' => 'We are praying with you', 'Answered' => 'Answered'];
     return array_map(static fn(array $row): array => ['id' => (int)$row['id'], 'title' => $row['title'], 'body' => $row['body'], 'status' => $row['status'], 'status_text' => $says[$row['status']],
-        'date' => substr((string)$row['created_at'], 0, 10), 'reply' => (string)($row['reply'] ?? ''), 'share' => ($row['share_with'] ?? '') === 'Church'],
+        'date' => substr((string)$row['created_at'], 0, 10), 'reply' => (string)($row['reply'] ?? ''), 'share' => ($row['share_with'] ?? '') === 'Church', 'voice_seconds' => fw_voice_seconds($row)],
         mc_member_rows($conn, "SELECT * FROM $table WHERE member_id=? AND status<>'Withdrawn' ORDER BY id DESC LIMIT 50", $memberId));
 }
 
-/** Saves a testimony or prayer request for leaders to read. Throws a message for the member when it cannot. */
-function fw_send(mysqli $conn, int $memberId, string $kind, string $title, string $body, bool $showName, bool $shareWithChurch): void
+/** Length of a row's voice note, or 0 when it has none. */
+function fw_voice_seconds(array $row): int
+{
+    return ($row['voice_file'] ?? null) ? max(1, (int)$row['voice_seconds']) : 0;
+}
+
+/** Whether voice notes can be sent: database/fellowship_voice_notes.sql has been run. */
+function fw_voice_ready(mysqli $conn): bool
+{
+    foreach (['member_testimonies', 'member_prayer_requests'] as $table) {
+        if (!access_table_exists($conn, $table) || $conn->query("SHOW COLUMNS FROM $table LIKE 'voice_file'")->num_rows === 0) return false;
+    }
+    return true;
+}
+
+/** The recording of a testimony or request, for its sender, for members once it is shared, and for the leaders who review it. */
+function fw_voice_path(mysqli $conn, int $memberId, string $kind, int $id, bool $isLeader = false): ?string
+{
+    if ($id < 1 || !fw_voice_ready($conn)) return null;
+    $table = $kind === 'testimony' ? 'member_testimonies' : 'member_prayer_requests';
+    $row = $conn->query("SELECT member_id, voice_file FROM $table WHERE id=$id AND status<>'Withdrawn'")->fetch_assoc();
+    if (!$row) return null;
+    $mine = $memberId > 0 && (int)$row['member_id'] === $memberId;
+    return $mine || $isLeader || mc_fellowship_exists($conn, $kind, (string)$id) ? voice_file($row['voice_file']) : null;
+}
+
+/**
+ * Saves a testimony or prayer request, written or as a voice note, for leaders to review. $voice is an entry of
+ * $_FILES. Throws a message for the member when it cannot.
+ */
+function fw_send(mysqli $conn, int $memberId, string $kind, string $title, string $body, bool $showName, bool $shareWithChurch, ?array $voice = null, int $voiceSeconds = 0): void
 {
     $table = $kind === 'testimony' ? 'member_testimonies' : 'member_prayer_requests';
     if ($memberId <= 0 || !access_table_exists($conn, $table)) throw new RuntimeException('This is not available yet. Please speak to the church office.');
     $title = trim($title);
     $body = trim(str_replace("\r\n", "\n", $body));
-    if ($title === '' || $body === '') throw new RuntimeException('Write a short title and your ' . ($kind === 'testimony' ? 'testimony' : 'prayer request') . '.');
+    if ($voice !== null && !fw_voice_ready($conn)) throw new RuntimeException('Voice notes are not available yet. Please write your message instead.');
+    if ($title === '' || ($body === '' && $voice === null)) throw new RuntimeException('Write a short title and your ' . ($kind === 'testimony' ? 'testimony' : 'prayer request') . '.');
     if (mb_strlen($title) > 180 || mb_strlen($body) > 5000) throw new RuntimeException('Keep the title under 180 characters and the message under 5,000.');
     $waiting = (int)mc_member_rows($conn, "SELECT COUNT(*) AS n FROM $table WHERE member_id=? AND status='Pending'", $memberId)[0]['n'];
     if ($waiting >= FELLOWSHIP_MAX_WAITING) throw new RuntimeException('You already have ' . FELLOWSHIP_MAX_WAITING . ' waiting for a leader to read. Please wait for a reply first.');
-    $name = (int)$showName;
-    if ($kind === 'testimony') {
-        $stmt = $conn->prepare('INSERT INTO member_testimonies(member_id,title,body,show_name) VALUES(?,?,?,?)');
-        $stmt->bind_param('issi', $memberId, $title, $body, $name);
-    } else {
-        $share = $shareWithChurch ? 'Church' : 'Leaders';
-        $stmt = $conn->prepare('INSERT INTO member_prayer_requests(member_id,title,body,show_name,share_with) VALUES(?,?,?,?,?)');
-        $stmt->bind_param('issis', $memberId, $title, $body, $name, $share);
+    $values = ['member_id' => $memberId, 'title' => $title, 'body' => $body, 'show_name' => (int)$showName];
+    if ($kind !== 'testimony') $values['share_with'] = $shareWithChurch ? 'Church' : 'Leaders';
+    if ($voice !== null) {
+        voice_check($voice);
+        $values['voice_file'] = voice_store($voice);
+        $values['voice_seconds'] = max(1, min(VOICE_MAX_SECONDS, $voiceSeconds));
     }
-    if (!$stmt->execute()) throw new RuntimeException('It could not be saved. Please try again.');
-    $stmt->close();
+    $saved = false;
+    try {
+        $stmt = $conn->prepare("INSERT INTO $table(" . implode(',', array_keys($values)) . ') VALUES(' . implode(',', array_fill(0, count($values), '?')) . ')');
+        $stmt->bind_param(implode('', array_map(static fn($v) => is_int($v) ? 'i' : 's', $values)), ...array_values($values));
+        $saved = $stmt->execute();
+        $stmt->close();
+    } finally {
+        // A recording without its request would never be seen again.
+        if (!$saved && isset($values['voice_file'])) @unlink(voice_folder() . '/' . $values['voice_file']);
+    }
+    if (!$saved) throw new RuntimeException('It could not be saved. Please try again.');
 }
 
 /** The member takes back what they sent ($status Withdrawn), or says a prayer was answered (Answered). False when it is not theirs. */

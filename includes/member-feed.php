@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Building blocks for the member pages that read like a feed: the Amen / Share / Copy bar, service summary posts
+ * Building blocks for the member pages that read like a feed: the Amen / Share bar, service summary posts
  * and the phone tab bar. Styles are in assets/css/member-ui.css and behaviour in assets/js/member-ui.js.
  */
 
@@ -45,6 +45,13 @@ function member_amen_button(string $type, string $key, ?array $amen, string $cla
 function member_share_button(string $text, string $class = 'mf-action'): void
 {
     ?><a class="<?= mf_e($class) ?>" href="https://wa.me/?text=<?= rawurlencode($text) ?>" data-share="<?= mf_e($text) ?>" target="_blank" rel="noopener"><i class="fas fa-share-nodes" aria-hidden="true"></i> <span>Share</span></a><?php
+}
+
+/** Player for the voice note of a testimony or prayer request; nothing when it has none. */
+function member_voice_player(string $kind, int $id, int $seconds): void
+{
+    if ($seconds < 1) return;
+    ?><p class="mf-voice"><span><i class="fas fa-microphone" aria-hidden="true"></i> Voice note, <?= sprintf('%d:%02d', intdiv($seconds, 60), $seconds % 60) ?></span><audio controls preload="none" aria-label="Voice note" src="<?= mf_e(BASE_URL . 'member/fellowship-voice.php?' . http_build_query(['kind' => $kind, 'id' => $id])) ?>"></audio></p><?php
 }
 
 /** Address that opens a new note, with a title already filled in. */

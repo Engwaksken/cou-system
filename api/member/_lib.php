@@ -395,6 +395,8 @@ function mapi_account(mysqli $conn, int $userId, int $memberId): array
         'role' => trim((string)($user['role'] ?? '')),
         'is_member' => $memberId > 0,
         'must_change_password' => login_must_change($conn, $userId),
+        // Unions this member belongs to (fathers, mothers), for the My Family & Church menu.
+        'unions' => array_values(array_intersect(['fathers', 'mothers'], array_keys(fc_church_sections($conn, $memberId)))),
     ];
 }
 

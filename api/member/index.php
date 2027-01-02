@@ -13,6 +13,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../../includes/member-content-functions.php';
 require_once __DIR__ . '/../../includes/fellowship-functions.php';
+require_once __DIR__ . '/../../includes/family-church-functions.php';
 require_once __DIR__ . '/../../includes/prayer-reminders.php';
 require_once __DIR__ . '/../../includes/notebook-functions.php';
 require_once __DIR__ . '/../../includes/member-login.php';
@@ -63,6 +64,8 @@ try {
         case 'service_summaries': mapi_action_service_summaries($conn); break;
         case 'grow':            mapi_action_grow($conn); break;
         case 'fellowship':      mapi_action_fellowship($conn); break;
+        case 'fellowship_voice': mapi_action_fellowship_voice($conn); break;
+        case 'family_church':   mapi_action_family_church($conn); break;
         case 'send_fellowship': mapi_action_send_fellowship($conn); break;
         case 'set_fellowship':  mapi_action_set_fellowship($conn); break;
         case 'giving':          mapi_action_giving($conn); break;
@@ -685,9 +688,31 @@ function mapi_action_fellowship(mysqli $conn): never
     $auth = mapi_auth($conn);
     $isTestimony = ($_GET['kind'] ?? 'testimony') === 'testimony';
     mapi_ok(['items' => $isTestimony ? fw_testimonies($conn, $auth['member_id']) : fw_prayer_list($conn, $auth['member_id']),
-        'mine' => fw_mine($conn, $auth['member_id'], $isTestimony ? 'testimony' : 'request')]);
+        'mine' => fw_mine($conn, $auth['member_id'], $isTestimony ? 'testimony' : 'request'),
+        // The app offers recording only when this is true.
+        'voice' => fw_voice_ready($conn), 'voice_max_seconds' => VOICE_MAX_SECONDS]);
 }
 
+/** The recording of a testimony or prayer request (?kind=&id=): the sound itself, not JSON. */
+function mapi_action_fellowship_voice(mysqli $conn): never
+{
+    $auth = mapi_auth($conn);
+    $path = fw_voice_path($conn, $auth['member_id'], ($_GET['kind'] ?? '') === 'testimony' ? 'testimony' : 'request', (int)($_GET['id'] ?? 0));
+    if ($path === null) mapi_fail(404, 'That voice note is no longer available.');
+    voice_send($path);
+}
+
+/** One part of My Family & Church (?section=): the member's children in the registers, zones, departments or their union. */
+function mapi_action_family_church(mysqli $conn): never
+{
+    $auth = mapi_auth($conn);
+    mapi_require_member($auth);
+    $section = (string)($_GET['section'] ?? '');
+    if (!isset((FAMILY_SECTIONS + fc_church_sections($conn, $auth['member_id']))[$section])) mapi_fail(404, 'That page is not available for your account.');
+    mapi_ok(['items' => fc_rows($conn, $section, $auth['member_id'])]);
+}
+
+/** JSON, or a form with the recording in the file field "voice" and its length in voice_seconds. */
 function mapi_action_send_fellowship(mysqli $conn): never
 {
     mapi_require_method('POST');
@@ -696,7 +721,8 @@ function mapi_action_send_fellowship(mysqli $conn): never
     $in = mapi_input();
     $isTestimony = ($in['kind'] ?? '') === 'testimony';
     try {
-        fw_send($conn, $auth['member_id'], $isTestimony ? 'testimony' : 'request', (string)($in['title'] ?? ''), (string)($in['body'] ?? ''), !empty($in['show_name']), !empty($in['share']));
+        fw_send($conn, $auth['member_id'], $isTestimony ? 'testimony' : 'request', (string)($in['title'] ?? ''), (string)($in['body'] ?? ''), !empty($in['show_name']), !empty($in['share']),
+            isset($_FILES['voice']) ? (array)$_FILES['voice'] : null, (int)($in['voice_seconds'] ?? 0));
     } catch (mysqli_sql_exception $e) {
         throw $e;
     } catch (RuntimeException $e) {

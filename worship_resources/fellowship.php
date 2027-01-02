@@ -50,7 +50,7 @@ require_once '../includes/sidebar.php';
 <link rel="stylesheet" href="../assets/css/church-admin.css"><link rel="stylesheet" href="../assets/css/church-manager.css"><link rel="stylesheet" href="../assets/css/member-ui.css?v=<?= (int)@filemtime(__DIR__ . '/../assets/css/member-ui.css') ?>">
 <div class="main-content"><?php include '../includes/topbar.php'; ?><div class="content-area">
 <?php ce_show_flash(); ?>
-<div class="church-page-head"><div><h2><i class="fas <?= $isRequests ? 'fa-hands-praying' : 'fa-comment-dots' ?>"></i> <?= $pageTitle ?></h2><p><?= $isRequests ? 'What members have asked the church to pray for. Please keep these private.' : 'Read each testimony before it is shared with the church.' ?></p></div></div>
+<div class="church-page-head"><div><h2><i class="fas <?= $isRequests ? 'fa-hands-praying' : 'fa-comment-dots' ?>"></i> <?= $pageTitle ?></h2><p><?= $isRequests ? 'What members have asked the church to pray for. Please keep these private.' : 'Read or listen to each testimony before it is shared with the church.' ?></p></div></div>
 <?php mc_worship_tabs($tab); ?>
 <?php if (!$ready): ?><div class="alert alert-warning"><strong>Setup required.</strong> Run <code>database/faith_growth.sql</code> first.</div><?php else: ?>
 <nav class="mf-chips" aria-label="Show"><?php foreach ($statuses as $key => $name): ?><a href="?tab=<?= $tab ?>&amp;status=<?= $key ?>"<?= $key === $status ? ' class="active" aria-current="page"' : '' ?>><?= $name ?> (<?= (int)($counts[$key] ?? 0) ?>)</a><?php endforeach; ?></nav>
@@ -59,7 +59,8 @@ require_once '../includes/sidebar.php';
     <header><span class="mf-avatar" aria-hidden="true"><i class="fas fa-user"></i></span><div><strong><?= ce_h($r['full_name']) ?></strong><small><?= ce_h(implode(' · ', array_filter([$r['member_no'], $r['phone'], member_ago((string)$r['created_at'])]))) ?></small></div></header>
     <h3><?= ce_h($r['title']) ?></h3>
     <p class="mf-readings"><?= $isRequests ? ($r['share_with'] === 'Church' ? 'May be shared with the church' : 'For the leaders only') . ', ' : '' ?><?= (int)$r['show_name'] ? 'name shown to members' : 'name hidden from members' ?></p>
-    <div class="mf-text"><?= nl2br(ce_h($r['body'])) ?></div>
+    <?php if ($r['body'] !== ''): ?><div class="mf-text"><?= nl2br(ce_h($r['body'])) ?></div><?php endif; ?>
+    <?php member_voice_player($isRequests ? 'request' : 'testimony', (int)$r['id'], fw_voice_seconds($r)); ?>
     <form method="post" action="?tab=<?= $tab ?>&amp;status=<?= $status ?>" class="mf-form mf-review">
         <input type="hidden" name="csrf_token" value="<?= ce_h(ce_csrf()) ?>"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
         <?php if ($isRequests): ?>

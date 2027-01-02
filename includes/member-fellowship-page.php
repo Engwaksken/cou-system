@@ -46,8 +46,9 @@ include __DIR__ . '/sidebar.php';
             <header><span class="mf-avatar" aria-hidden="true"><i class="fas <?= $isTestimony ? 'fa-comment-dots' : 'fa-hands-praying' ?>"></i></span><div><strong><?= mf_e($item['by']) ?></strong><small><?= mf_e(member_ago($item['date'])) ?></small></div></header>
             <h3><?= mf_e($item['title']) ?></h3>
             <?php if (!empty($item['answered'])): ?><p class="mf-readings"><i class="fas fa-circle-check" aria-hidden="true"></i> Answered. Thanks be to God!</p><?php endif; ?>
-            <div class="mf-text" data-clamp><?= nl2br(mf_e($item['body'])) ?></div>
-            <footer><?php member_amen_button($kind, (string)$item['id'], $item['amen']); if ($isTestimony) member_share_button($item['title'] . "\n\n" . $item['body']); ?></footer>
+            <?php if ($item['body'] !== ''): ?><div class="mf-text" data-clamp><?= nl2br(mf_e($item['body'])) ?></div><?php endif; ?>
+            <?php member_voice_player($kind, $item['id'], $item['voice_seconds']); ?>
+            <footer><?php member_amen_button($kind, (string)$item['id'], $item['amen']); if ($isTestimony) member_share_button(trim($item['title'] . "\n\n" . $item['body'])); ?></footer>
         </article>
         <?php endforeach; if (!$items): ?>
         <div class="mf-empty"><i class="fas <?= $isTestimony ? 'fa-comment-dots' : 'fa-hands-praying' ?>" aria-hidden="true"></i><h3><?= $isTestimony ? 'Be the first to share' : 'The prayer list is empty' ?></h3><p><?= $isTestimony ? 'Testimonies appear here once a church leader has read them.' : 'Requests that members choose to share with the church appear here.' ?></p></div>
@@ -71,6 +72,7 @@ include __DIR__ . '/sidebar.php';
             <?php foreach ($mine as $item): ?>
             <div class="mf-mine">
                 <strong><?= mf_e($item['title']) ?></strong><small><?= mf_e($item['status_text'] . ' · ' . member_ago($item['date'])) ?></small>
+                <?php member_voice_player($kind, $item['id'], $item['voice_seconds']); ?>
                 <?php if ($item['reply'] !== ''): ?><p class="mf-reply"><b>From a church leader:</b> <?= nl2br(mf_e($item['reply'])) ?></p><?php endif; ?>
                 <form method="post"><input type="hidden" name="csrf_token" value="<?= mf_e(member_csrf()) ?>"><input type="hidden" name="id" value="<?= $item['id'] ?>">
                     <?php if (!$isTestimony && $item['status'] !== 'Answered'): ?><button name="set" value="Answered">God answered</button><?php endif; ?><button name="set" value="Withdrawn">Withdraw</button></form>

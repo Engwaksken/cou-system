@@ -1,4 +1,4 @@
-/* Member pages: Amen, share, copy, prayers, search and the phone tab bar. Loaded by includes/footer.php for members. */
+/* Member pages: Amen, share, prayers, search and the phone tab bar. Loaded by includes/footer.php for members. */
 (function () {
     'use strict';
 
@@ -87,16 +87,13 @@
     };
 
     document.addEventListener('click', (event) => {
-        const target = event.target.closest('[data-amen],[data-share],[data-copy-word],[data-pray],[data-close-prayer],[data-finish-prayer],[data-prayer-filter],[data-open-menu],[data-more]');
+        const target = event.target.closest('[data-amen],[data-share],[data-pray],[data-close-prayer],[data-finish-prayer],[data-prayer-filter],[data-open-menu],[data-more]');
         if (!target) return;
 
         if (target.dataset.amen) sayAmen(target);
         else if (target.dataset.share) {
             event.preventDefault();
             openShare(target.dataset.share);
-        } else if (target.dataset.copyWord) {
-            if (!navigator.clipboard) return flash(target, 'Could not copy');
-            navigator.clipboard.writeText(target.dataset.copyWord).then(() => flash(target, 'Copied'), () => flash(target, 'Could not copy'));
         } else if (target.dataset.pray) openPrayer(target.dataset.pray);
         else if (target.hasAttribute('data-close-prayer')) dialog.close();
         else if (target.hasAttribute('data-finish-prayer')) {
