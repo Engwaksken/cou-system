@@ -38,8 +38,8 @@ include __DIR__ . '/sidebar.php';
 ?>
 <div class="main-content"><?php include __DIR__ . '/topbar.php'; ?><div class="content-area">
 <?= showFlash() ?>
-<div class="mh-greet"><div><h2><?= $pageTitle ?></h2><p><?= $isTestimony ? 'What God has done among us. Share yours to encourage others.' : 'Tell us what to pray for, and pray for one another.' ?></p></div></div>
-<div class="mf-layout">
+<div class="mh-greet"><div><h2><?= $pageTitle ?></h2><p><?= $isTestimony ? 'What God has done among us. Share yours to encourage others.' : 'Tell us what to pray for, and pray for one another.' ?></p></div><?php if ($memberId > 0): ?><button type="button" class="btn btn-primary" data-open-form aria-haspopup="dialog"><i class="fas fa-pen" aria-hidden="true"></i> <?= $isTestimony ? 'Share your testimony' : 'Ask for prayer' ?></button><?php endif; ?></div>
+<div<?= $mine ? ' class="mf-layout"' : '' ?>>
     <div class="mf-feed">
         <?php foreach ($items as $item): ?>
         <article class="mf-post">
@@ -54,20 +54,9 @@ include __DIR__ . '/sidebar.php';
         <div class="mf-empty"><i class="fas <?= $isTestimony ? 'fa-comment-dots' : 'fa-hands-praying' ?>" aria-hidden="true"></i><h3><?= $isTestimony ? 'Be the first to share' : 'The prayer list is empty' ?></h3><p><?= $isTestimony ? 'Testimonies appear here once a church leader has read them.' : 'Requests that members choose to share with the church appear here.' ?></p></div>
         <?php endif; ?>
     </div>
+    <?php if ($mine): ?>
     <aside class="mf-aside">
-        <?php if ($memberId > 0): ?>
-        <form method="post" class="mh-panel mf-form">
-            <h3 class="mh-title"><?= $isTestimony ? 'Share your testimony' : 'Ask for prayer' ?></h3>
-            <?php if ($error !== ''): ?><div class="alert alert-danger" role="alert"><?= mf_e($error) ?></div><?php endif; ?>
-            <input type="hidden" name="csrf_token" value="<?= mf_e(member_csrf()) ?>">
-            <label for="fwTitle">Title</label><input id="fwTitle" name="title" class="form-control" maxlength="180" required value="<?= $old('title') ?>" placeholder="<?= $isTestimony ? 'e.g. God healed my mother' : 'e.g. My exams' ?>">
-            <label for="fwBody"><?= $isTestimony ? 'What happened?' : 'What should we pray for?' ?></label><textarea id="fwBody" name="body" class="form-control" rows="6" maxlength="5000" required><?= $old('body') ?></textarea>
-            <?php if (!$isTestimony): ?><label class="mf-check"><input type="checkbox" name="share" value="1"<?= $error !== '' && isset($_POST['share']) ? ' checked' : '' ?>> <span>Put it on the church's prayer list. If you leave this empty, only the church leaders will read it.</span></label><?php endif; ?>
-            <label class="mf-check"><input type="checkbox" name="show_name" value="1"<?= $error !== '' && isset($_POST['show_name']) ? ' checked' : '' ?>> <span>Show my name to other members</span></label>
-            <button class="btn btn-primary"><?= $isTestimony ? 'Send testimony' : 'Send request' ?></button>
-        </form>
-        <?php endif; if ($mine): ?>
-        <div class="mh-panel">
+        <div class="mh-panel mf-sent">
             <h3 class="mh-title"><?= $isTestimony ? 'My testimonies' : 'My requests' ?></h3>
             <?php foreach ($mine as $item): ?>
             <div class="mf-mine">
@@ -79,8 +68,22 @@ include __DIR__ . '/sidebar.php';
             </div>
             <?php endforeach; ?>
         </div>
-        <?php endif; ?>
     </aside>
+    <?php endif; ?>
 </div>
+<?php if ($memberId > 0): ?>
+<dialog class="mf-dialog" id="fellowshipForm" aria-labelledby="fellowshipFormTitle"<?= $error !== '' ? ' data-open-now' : '' ?>>
+    <form method="post" class="mf-form">
+        <header><h2 id="fellowshipFormTitle"><?= $isTestimony ? 'Share your testimony' : 'Ask for prayer' ?></h2><button type="button" data-close-form aria-label="Close"><i class="fas fa-xmark" aria-hidden="true"></i></button></header>
+        <?php if ($error !== ''): ?><div class="alert alert-danger" role="alert"><?= mf_e($error) ?></div><?php endif; ?>
+        <input type="hidden" name="csrf_token" value="<?= mf_e(member_csrf()) ?>">
+        <label for="fwTitle">Title</label><input id="fwTitle" name="title" class="form-control" maxlength="180" required autofocus value="<?= $old('title') ?>" placeholder="<?= $isTestimony ? 'e.g. God healed my mother' : 'e.g. My exams' ?>">
+        <label for="fwBody"><?= $isTestimony ? 'What happened?' : 'What should we pray for?' ?></label><textarea id="fwBody" name="body" class="form-control" rows="6" maxlength="5000" required><?= $old('body') ?></textarea>
+        <?php if (!$isTestimony): ?><label class="mf-check"><input type="checkbox" name="share" value="1"<?= $error !== '' && isset($_POST['share']) ? ' checked' : '' ?>> <span>Put it on the church's prayer list. If you leave this empty, only the church leaders will read it.</span></label><?php endif; ?>
+        <label class="mf-check"><input type="checkbox" name="show_name" value="1"<?= $error !== '' && isset($_POST['show_name']) ? ' checked' : '' ?>> <span>Show my name to other members</span></label>
+        <button class="btn btn-primary"><?= $isTestimony ? 'Send testimony' : 'Send request' ?></button>
+    </form>
+</dialog>
+<?php endif; ?>
 </div></div>
 <?php require_once __DIR__ . '/footer.php'; ?>

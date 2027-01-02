@@ -374,7 +374,15 @@
 .mf-form > .btn { justify-content: center; width: 100%; margin-top: 16px; text-align: center; }
 .mf-review { margin: 14px 0; padding-top: 6px; border-top: 1px solid var(--border); }
 .mf-review > div { margin-top: 12px; }
-.mf-aside .mh-panel.mf-form, .mf-aside .mh-panel.mf-form + .mh-panel { padding: 18px; border: 1px solid var(--border); background: var(--white); box-shadow: var(--shadow-sm); }
+.mf-dialog { width: min(560px, calc(100vw - 28px)); max-height: calc(100dvh - 28px); margin: auto; padding: 0; overflow: auto; border: 0; border-radius: 22px; background: var(--white); color: var(--text); box-shadow: 0 24px 70px rgba(14, 6, 33, .45); }
+.mf-dialog::backdrop { background: rgba(14, 6, 33, .6); }
+.mf-dialog[open] { animation: mp-in .25s ease-out; }
+.mf-dialog .mf-form { padding: 22px; }
+.mf-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mf-dialog h2 { margin: 0; font-size: 20px; font-weight: 800; }
+.mf-dialog header button { width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--primary-fade); color: var(--primary); font-size: 18px; cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .mf-dialog[open] { animation: none; } }
+.mf-aside .mf-sent { padding: 18px; border: 1px solid var(--border); background: var(--white); box-shadow: var(--shadow-sm); }
 .mf-mine { padding: 12px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .mf-mine strong, .mf-mine small { display: block; }
 .mf-mine small { color: var(--text-muted); font-size: 13px; }

@@ -44,6 +44,17 @@
         dialog.scrollTop = 0;
     };
 
+    // The form for a testimony or prayer request. What was typed stays when it is closed by mistake.
+    const fellowshipForm = document.getElementById('fellowshipForm');
+    if (fellowshipForm) {
+        document.querySelector('[data-open-form]')?.addEventListener('click', () => fellowshipForm.showModal());
+        fellowshipForm.addEventListener('click', (event) => {
+            if (event.target === fellowshipForm || event.target.closest('[data-close-form]')) fellowshipForm.close();
+        });
+        // Something was wrong with what was sent, so show the form again with the message.
+        if (fellowshipForm.hasAttribute('data-open-now')) fellowshipForm.showModal();
+    }
+
     // Share choices. Built once, and shown over an open prayer too.
     let shareBox = null;
     let shareText = '';
